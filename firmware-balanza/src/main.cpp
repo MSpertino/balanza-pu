@@ -41,6 +41,32 @@ void event(const char *name) {
   Serial.printf("{\"event\":\"%s\"}\n", name);
 }
 
+// Diagnostic manual read: expose the 24 HX711 bits in hexadecimal.
+bool readHx711Manual(long &raw, uint32_t &bits) {
+  unsigned long started = millis();
+  while (digitalRead(PIN_DOUT) == HIGH) {
+    if (millis() - started > 100) return false;
+    delayMicroseconds(10);
+  }
+  bits = 0;
+  for (int i = 0; i < 24; ++i) {
+    digitalWrite(PIN_SCK, HIGH);
+    delayMicroseconds(1);
+    bits = (bits << 1) | (digitalRead(PIN_DOUT) ? 1U : 0U);
+    digitalWrite(PIN_SCK, LOW);
+    delayMicroseconds(1);
+  }
+  // Pulse 25 selects channel A, gain 128 for the next conversion.
+  digitalWrite(PIN_SCK, HIGH);
+  delayMicroseconds(1);
+  digitalWrite(PIN_SCK, LOW);
+  delayMicroseconds(1);
+  uint32_t signedBits = bits;
+  if (signedBits & 0x800000U) signedBits |= 0xFF000000U;
+  raw = static_cast<long>(static_cast<int32_t>(signedBits));
+  return true;
+}
+
 void showRelativeLoad(long raw) {
   ledStrip.clear();
   if (!tared) {
@@ -130,7 +156,17 @@ void loop() {
   if (hx711Ready) {
     // Diagnóstico temporal: DOUT debería estar LOW cuando hay una muestra lista.
     int doutLevel = digitalRead(PIN_DOUT);
-    long raw = scale.read();
+    long raw = 0;
+    uint32_t rawBits = 0;
+    if (!readHx711Manual(raw, rawBits)) {
+      if (now - lastReport >= 100) {
+        lastReport = now;
+        Serial.printf("{\"hx711_ready\":true,\"dout_before_read\":\"%s\",\"dout_after_read\":\"%s\",\"g\":null,\"raw\":null,\"stable\":false,\"error\":\"manual_read_timeout\"}\n", doutLevel == LOW ? "LOW" : "HIGH", digitalRead(PIN_DOUT) == LOW ? "LOW" : "HIGH");
+      }
+      delay(1);
+      return;
+    }
+    int doutAfterRead = digitalRead(PIN_DOUT);
     lastSample = now;
     showRelativeLoad(raw);
     if (raw <= -8388607L || raw >= 8388606L) {
@@ -138,7 +174,7 @@ void loop() {
       sampleCount = 0;
       if (now - lastReport >= 100) {
         lastReport = now;
-        Serial.printf("{\"hx711_ready\":true,\"dout_before_read\":\"%s\",\"g\":null,\"raw\":%ld,\"stable\":false,\"btn\":%s,\"error\":\"hx711_saturated\"}\n", doutLevel == LOW ? "LOW" : "HIGH", raw, buttonPressed ? "true" : "false");
+        Serial.printf("{\"hx711_ready\":true,\"dout_before_read\":\"%s\",\"dout_after_read\":\"%s\",\"raw_hex\":\"0x%06lX\",\"g\":null,\"raw\":%ld,\"stable\":false,\"btn\":%s,\"error\":\"hx711_saturated\"}\n", doutLevel == LOW ? "LOW" : "HIGH", doutAfterRead == LOW ? "LOW" : "HIGH", static_cast<unsigned long>(rawBits), raw, buttonPressed ? "true" : "false");
       }
       delay(1);
       return;
@@ -179,7 +215,7 @@ void loop() {
         }
         stable = (static_cast<double>(high) - low) / fabsf(countsPerGram) <= STABLE_RANGE_G;
       }
-      Serial.printf("{\"hx711_ready\":true,\"dout_before_read\":\"%s\",\"g\":", doutLevel == LOW ? "LOW" : "HIGH");
+      Serial.printf("{\"hx711_ready\":true,\"dout_before_read\":\"%s\",\"dout_after_read\":\"%s\",\"raw_hex\":\"0x%06lX\",\"g\":", doutLevel == LOW ? "LOW" : "HIGH", doutAfterRead == LOW ? "LOW" : "HIGH", static_cast<unsigned long>(rawBits));
       if (valid) Serial.print((static_cast<double>(raw) - zeroOffset) / countsPerGram, 2);
       else Serial.print("null");
       Serial.printf(",\"raw\":%ld,\"stable\":%s,\"btn\":%s,\"calibrated\":%s,\"tared\":%s}\n",

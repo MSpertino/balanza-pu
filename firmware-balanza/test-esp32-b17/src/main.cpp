@@ -3,12 +3,7 @@
 #include <Adafruit_NeoPixel.h>
 #include <Preferences.h>
 
-#ifndef LED_BUILTIN
-#define LED_BUILTIN 2
-#endif
-
 constexpr uint32_t HEARTBEAT_MS = 1000;
-constexpr uint32_t LED_MS = 500;
 constexpr uint8_t HX711_DOUT = 2;
 constexpr uint8_t HX711_SCK = 22;
 constexpr uint8_t STRIP_DATA = 25;
@@ -29,9 +24,6 @@ uint32_t lastRead = 0;
 uint32_t lastTimeout = 0;
 
 uint32_t lastHeartbeat = 0;
-uint32_t lastLedChange = 0;
-bool ledState = false;
-
 enum class TrafficColor : uint8_t {
   Red,
   Green,
@@ -73,9 +65,6 @@ void updateTrafficLight(uint32_t now) {
 }
 
 void setup() {
-  pinMode(LED_BUILTIN, OUTPUT);
-  digitalWrite(LED_BUILTIN, LOW);
-
   Serial.begin(115200);
 
   strip.begin();
@@ -102,15 +91,9 @@ void loop() {
 
   updateTrafficLight(now);
 
-  if (now - lastLedChange >= LED_MS) {
-    lastLedChange = now;
-    ledState = !ledState;
-    digitalWrite(LED_BUILTIN, ledState ? HIGH : LOW);
-  }
-
   if (now - lastHeartbeat >= HEARTBEAT_MS) {
     lastHeartbeat = now;
-    Serial.printf("heartbeat uptime_ms=%lu led=%d\n", static_cast<unsigned long>(now), ledState ? 1 : 0);
+    Serial.printf("heartbeat uptime_ms=%lu\n", static_cast<unsigned long>(now));
   }
 
   if (Serial.available()) {

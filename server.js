@@ -48,11 +48,10 @@ function ensureLocalDevice() {
 
 function ingestSerialLine(line) {
   const text = line.trim();
-  if (text) console.log(`USB RAW <- ${text}`);
   if (!text.startsWith('{')) return;
-  console.log(`USB JSON <- ${text}`);
   try {
     const input = JSON.parse(text);
+    if (input.event) console.log(`USB EVENT <- ${input.event}`);
     const device = ensureLocalDevice();
     const now = new Date().toISOString();
     const grams = input.g !== null && input.g !== undefined && Number.isFinite(Number(input.g)) ? Number(input.g) : null;

@@ -14,7 +14,8 @@ constexpr unsigned long BUTTON_DEBOUNCE_MS = 30;
 bool buttonPressed = false;
 bool buttonCandidate = false;
 unsigned long buttonChangedAt = 0;
-constexpr size_t WINDOW = 10;
+constexpr size_t WINDOW = 11; // Menor latencia sin eliminar el filtro anti-picos.
+constexpr double DISPLAY_SMOOTHING = 0.35; // Respuesta más rápida del peso mostrado.
 constexpr float STABLE_RANGE_G = 1.0f; // Umbral inicial, no precision certificada.
 HX711 scale;
 Adafruit_NeoPixel ledStrip(14, PIN_LED_STRIP, NEO_GRB + NEO_KHZ800);
@@ -24,6 +25,8 @@ size_t sampleCount = 0, sampleIndex = 0;
 long zeroOffset = 0;
 float countsPerGram = 0;
 bool tared = false;
+double smoothedRaw = 0;
+bool smoothedRawReady = false;
 enum class Operation { None, Tare, Calibrate };
 Operation operation = Operation::None;
 int collected = 0;
@@ -67,6 +70,25 @@ bool readHx711Manual(long &raw, uint32_t &bits) {
   return true;
 }
 
+// Filtra picos eléctricos sin ocultar el raw original.
+// Ordena la ventana y promedia solo las muestras centrales.
+long filteredRaw() {
+  long ordered[WINDOW] = {};
+  for (size_t i = 0; i < WINDOW; ++i) ordered[i] = samples[i];
+  for (size_t i = 1; i < WINDOW; ++i) {
+    long value = ordered[i];
+    size_t j = i;
+    while (j > 0 && ordered[j - 1] > value) {
+      ordered[j] = ordered[j - 1];
+      --j;
+    }
+    ordered[j] = value;
+  }
+  int64_t centralSum = 0;
+  for (size_t i = 2; i < WINDOW - 2; ++i) centralSum += ordered[i];
+  return static_cast<long>(centralSum / static_cast<int64_t>(WINDOW - 4));
+}
+
 void showRelativeLoad(long raw) {
   ledStrip.clear();
   if (!tared) {
@@ -92,6 +114,7 @@ void startOperation(Operation next) {
   sum = 0;
   operationStarted = millis();
   sampleCount = 0;
+  smoothedRawReady = false;
   event(next == Operation::Tare ? "tare_started" : "calibration_started");
 }
 
@@ -168,7 +191,6 @@ void loop() {
     }
     int doutAfterRead = digitalRead(PIN_DOUT);
     lastSample = now;
-    showRelativeLoad(raw);
     if (raw <= -8388607L || raw >= 8388606L) {
       operation = Operation::None;
       sampleCount = 0;
@@ -182,6 +204,15 @@ void loop() {
     samples[sampleIndex] = raw;
     sampleIndex = (sampleIndex + 1) % WINDOW;
     if (sampleCount < WINDOW) ++sampleCount;
+    long filtered = sampleCount == WINDOW ? filteredRaw() : raw;
+    if (!smoothedRawReady) {
+      smoothedRaw = filtered;
+      smoothedRawReady = true;
+    } else {
+      smoothedRaw += DISPLAY_SMOOTHING * (static_cast<double>(filtered) - smoothedRaw);
+    }
+    long displayRaw = static_cast<long>(lround(smoothedRaw));
+    showRelativeLoad(displayRaw);
     if (operation != Operation::None) {
       sum += raw;
       if (++collected == static_cast<int>(WINDOW)) {
@@ -216,10 +247,10 @@ void loop() {
         stable = (static_cast<double>(high) - low) / fabsf(countsPerGram) <= STABLE_RANGE_G;
       }
       Serial.printf("{\"hx711_ready\":true,\"dout_before_read\":\"%s\",\"dout_after_read\":\"%s\",\"raw_hex\":\"0x%06lX\",\"g\":", doutLevel == LOW ? "LOW" : "HIGH", doutAfterRead == LOW ? "LOW" : "HIGH", static_cast<unsigned long>(rawBits));
-      if (valid) Serial.print((static_cast<double>(raw) - zeroOffset) / countsPerGram, 2);
+      if (valid) Serial.print((static_cast<double>(displayRaw) - zeroOffset) / countsPerGram, 2);
       else Serial.print("null");
-      Serial.printf(",\"raw\":%ld,\"stable\":%s,\"btn\":%s,\"calibrated\":%s,\"tared\":%s}\n",
-                    raw, stable ? "true" : "false", buttonPressed ? "true" : "false", calibrated ? "true" : "false", tared ? "true" : "false");
+      Serial.printf(",\"raw\":%ld,\"filtered_raw\":%ld,\"display_raw\":%ld,\"stable\":%s,\"btn\":%s,\"calibrated\":%s,\"tared\":%s}\n",
+                    raw, filtered, displayRaw, stable ? "true" : "false", buttonPressed ? "true" : "false", calibrated ? "true" : "false", tared ? "true" : "false");
     }
   } else if (now - lastSample >= 2000 && now - lastReport >= 1000) {
     lastReport = now;

@@ -1,7 +1,7 @@
 ﻿const $ = selector => document.querySelector(selector);
-let session = null, busy = false;
+let session = null, busy = false, liveWeightKg = null;
 let devicePoll;
-const kg = value => value == null ? '—' : Number(value).toLocaleString('es-AR', { maximumFractionDigits: 6 });
+const kg = value => value == null ? '—' : Number(value).toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 async function request(url, options = {}) {
   let response;
@@ -36,6 +36,26 @@ function render() {
   $('#recipe').innerHTML = s.steps.map(step => `<div class="entry"><span>${escape(step.name)}</span><span>${step.targetKg == null ? 'Peso libre' : `${kg(step.targetKg)} kg · ±${step.tolerancePct}%`}</span></div>`).join('');
   $('#entries').innerHTML = s.entries.length ? s.entries.map(e => `<div class="entry ${e.voidedAt ? 'voided' : ''}"><span>${escape(e.name)}${e.voidedAt ? ' · ANULADO' : ''}</span><strong>${kg(e.weightKg)} kg</strong></div>`).join('') : '<p class="muted">Todavía no hay pesadas registradas.</p>';
 }
+function updateLiveSignal(weightKg) {
+  if (!session || !session.currentStep) return;
+  let signal = 'COMPLETO';
+  let message = 'Todos los materiales están registrados.';
+  if (session.needsTare) {
+    signal = 'AMARILLO';
+    message = 'Retirá el recipiente anterior, colocá el siguiente recipiente vacío y pulsá Tarar recipiente.';
+  } else {
+    const currentWeightKg = Math.max(0, weightKg - session.zeroOffsetKg);
+    const targetKg = session.currentStep.targetKg;
+    const minKg = targetKg * (1 - session.currentStep.tolerancePct / 100);
+    const maxKg = targetKg * (1 + session.currentStep.tolerancePct / 100);
+    signal = currentWeightKg > maxKg ? 'ROJO' : currentWeightKg < minKg || currentWeightKg <= 0 ? 'AMARILLO' : 'VERDE';
+    message = signal === 'ROJO' ? 'Exceso de peso. Retirá material o reiniciá este aditivo.' : signal === 'AMARILLO' ? 'Falta material para alcanzar la tolerancia.' : 'Peso dentro de tolerancia. Podés confirmar.';
+  }
+  $('#signal').className = `signal ${signal.toLowerCase()}`;
+  $('#signal').textContent = `${signal} · ${message}`;
+  $('#record').disabled = busy || signal !== 'VERDE';
+  $('#zero').disabled = busy || signal === 'ROJO';
+}
 async function loadDevices() {
   try {
     const devices = await request('/api/devices');
@@ -50,6 +70,14 @@ async function loadDevices() {
       live.textContent = device?.latest?.raw != null
         ? `Lectura HX711 por ${source}: raw ${device.latest.raw} · ${device.latest.tared ? 'tara aplicada' : 'sin tara'} · ${device.latest.calibrated ? 'calibrada' : 'sin calibrar'}`
         : 'Lectura HX711: esperando datos…';
+    }
+    // Reflejar la lectura física en tiempo real sin modificar todavía la pesada
+    // de la formulación. El botón "Leer balanza" sigue siendo el que la toma.
+    liveWeightKg = device?.latest?.weightKg != null ? Number(device.latest.weightKg) : null;
+    if (session && liveWeightKg != null) {
+      $('#weight').textContent = kg(liveWeightKg);
+      $('#gross').textContent = `Lectura en vivo: ${kg(liveWeightKg)} kg · Tara: ${kg(session.zeroOffsetKg)}`;
+      updateLiveSignal(liveWeightKg);
     }
   } catch { $('#device-status').textContent = 'Balanza Wi‑Fi: servidor no disponible'; }
 }
@@ -76,7 +104,10 @@ $('#apply-weight').onclick = () => run(async () => {
 });
 $('#live-weight').onclick = () => run(() => act('live-weight'));
 $('#zero').onclick = () => run(() => act('zero'));
-$('#record').onclick = () => run(() => act('record', { expectedMaterial: session.currentStep?.material }));
+$('#record').onclick = () => run(async () => {
+  if (liveWeightKg != null) await act('live-weight');
+  await act('record', { expectedMaterial: session.currentStep?.material });
+});
 $('#reset').onclick = () => run(() => act('reset', { material: session.currentStep?.material }));
 $('#undo').onclick = () => run(() => act('reset', { material: session.entries.filter(e => !e.voidedAt).at(-1)?.material }));
 $('#finish').onclick = () => run(() => act('finish'));
@@ -108,5 +139,5 @@ run(async () => {
   if (saved) await resume(saved);
 }, '#start-error');
 loadDevices();
-// El firmware publica una muestra cada ~100 ms; refrescamos la pantalla cada 200 ms.
-devicePoll = setInterval(loadDevices, 200);
+// El firmware publica una muestra cada ~100 ms; refrescamos la pantalla cada 100 ms.
+devicePoll = setInterval(loadDevices, 100);

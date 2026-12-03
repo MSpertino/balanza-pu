@@ -3,6 +3,37 @@ let session = null, busy = false, liveWeightKg = null;
 let devicePoll;
 const kg = value => value == null ? '—' : Number(value).toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+function updateWeightProgress(s) {
+  const fill = $('#progress-fill');
+  if (!fill) return;
+  if (!s.currentStep || s.minKg == null || s.maxKg == null) {
+    fill.style.width = '0%';
+    fill.className = 'progress-fill';
+    $('#progress-safe-range').style.left = '0%';
+    $('#progress-safe-range').style.width = '0%';
+    $('#progress-min-marker').style.left = '0%';
+    $('#progress-max-marker').style.left = '0%';
+    $('#progress-value').textContent = '';
+    $('#progress-min').textContent = '';
+    $('#progress-max').textContent = '';
+    return;
+  }
+  const weight = Math.max(0, Number(s.currentWeightKg) || 0);
+  const max = Number(s.maxKg);
+  // Dejamos un pequeño margen después del máximo para que el exceso se vea.
+  const scaleMax = max > 0 ? max * 1.1 : 1;
+  const minPercent = Math.min(100, (Number(s.minKg) / scaleMax) * 100);
+  const maxPercent = Math.min(100, (max / scaleMax) * 100);
+  fill.style.width = `${Math.min(100, (weight / scaleMax) * 100)}%`;
+  fill.className = `progress-fill ${s.signal.toLowerCase()}`;
+  $('#progress-safe-range').style.left = `${minPercent}%`;
+  $('#progress-safe-range').style.width = `${Math.max(0, maxPercent - minPercent)}%`;
+  $('#progress-min-marker').style.left = `${minPercent}%`;
+  $('#progress-max-marker').style.left = `${maxPercent}%`;
+  $('#progress-value').textContent = s.negativeReading ? `Lectura negativa: ${kg(s.rawNetWeightKg)} kg` : `${kg(weight)} kg`;
+  $('#progress-min').textContent = `Mínimo: ${kg(s.minKg)} kg`;
+  $('#progress-max').textContent = `Máximo: ${kg(s.maxKg)} kg`;
+}
 async function request(url, options = {}) {
   let response;
   try { response = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...options }); }
@@ -17,44 +48,27 @@ function render() {
   if (!session) return;
   const s = session;
   $('#weight').textContent = kg(s.currentWeightKg);
-  $('#gross').textContent = `Lectura: ${kg(s.simulatedWeightKg)} kg · Tara: ${kg(s.zeroOffsetKg)}`;
   $('#product-name').textContent = s.productName;
   $('#session-id').textContent = `${s.id} · ${s.operator}`;
   $('#status').textContent = s.status;
-  $('#step').textContent = s.currentStep ? `Siguiente material: ${s.currentStep.name}` : 'Pesaje completo';
+  $('#step').textContent = s.currentStep ? s.currentStep.name : 'Pesaje completo';
   $('#target').textContent = s.currentStep?.targetKg != null ? `Objetivo: ${kg(s.currentStep.targetKg)} kg · ±${s.currentStep.tolerancePct}% · Rango: ${kg(s.minKg)} a ${kg(s.maxKg)} kg` : 'El peso real del poliol define los objetivos de los aditivos.';
   $('#signal').className = `signal ${s.signal.toLowerCase()}`;
   $('#signal').textContent = `${s.signal} · ${s.message}`;
+  updateWeightProgress(s);
   $('#record').disabled = busy || !s.canRecord;
   $('#finish').disabled = busy || !s.canFinish;
   $('#zero').disabled = busy || !s.canZero;
-  $('#apply-weight').disabled = busy || s.status !== 'INICIADA';
-  $('#live-weight').disabled = busy || s.status !== 'INICIADA';
-  $('#reset').disabled = busy || !s.canReset || !s.currentStep || s.currentStep.material === 'POLIOL';
-  const last = s.entries.filter(e => !e.voidedAt).at(-1);
-  $('#undo').disabled = busy || s.status !== 'INICIADA' || !last || last.material === 'POLIOL';
-  $('#recipe').innerHTML = s.steps.map(step => `<div class="entry"><span>${escape(step.name)}</span><span>${step.targetKg == null ? 'Peso libre' : `${kg(step.targetKg)} kg · ±${step.tolerancePct}%`}</span></div>`).join('');
+  const completed = new Set(s.entries.filter(e => !e.voidedAt).map(e => e.material));
+  const currentIndex = s.currentStep ? s.steps.findIndex(step => step.material === s.currentStep.material) : s.steps.length;
+  $('#progress-count').textContent = `${Math.min(currentIndex + 1, s.steps.length)} de ${s.steps.length}`;
+  $('#recipe').innerHTML = s.steps.map((step, index) => {
+    const isCurrent = s.currentStep?.material === step.material;
+    const isDone = completed.has(step.material) && !isCurrent;
+    const state = isCurrent ? '<span class="recipe-state">AHORA · COLOCÁ ESTE MATERIAL</span>' : isDone ? '<span class="recipe-state">LISTO</span>' : '';
+    return `<div class="recipe-row ${isCurrent ? 'current' : ''} ${isDone ? 'done' : ''}"><span class="recipe-number">${index + 1}</span><span class="recipe-name">${escape(step.name)}</span><span class="recipe-target">${step.targetKg == null ? 'Peso libre' : `${kg(step.targetKg)} kg<br>±${step.tolerancePct}%`}</span>${state}</div>`;
+  }).join('');
   $('#entries').innerHTML = s.entries.length ? s.entries.map(e => `<div class="entry ${e.voidedAt ? 'voided' : ''}"><span>${escape(e.name)}${e.voidedAt ? ' · ANULADO' : ''}</span><strong>${kg(e.weightKg)} kg</strong></div>`).join('') : '<p class="muted">Todavía no hay pesadas registradas.</p>';
-}
-function updateLiveSignal(weightKg) {
-  if (!session || !session.currentStep) return;
-  let signal = 'COMPLETO';
-  let message = 'Todos los materiales están registrados.';
-  if (session.needsTare) {
-    signal = 'AMARILLO';
-    message = 'Retirá el recipiente anterior, colocá el siguiente recipiente vacío y pulsá Tarar recipiente.';
-  } else {
-    const currentWeightKg = Math.max(0, weightKg - session.zeroOffsetKg);
-    const targetKg = session.currentStep.targetKg;
-    const minKg = targetKg * (1 - session.currentStep.tolerancePct / 100);
-    const maxKg = targetKg * (1 + session.currentStep.tolerancePct / 100);
-    signal = currentWeightKg > maxKg ? 'ROJO' : currentWeightKg < minKg || currentWeightKg <= 0 ? 'AMARILLO' : 'VERDE';
-    message = signal === 'ROJO' ? 'Exceso de peso. Retirá material o reiniciá este aditivo.' : signal === 'AMARILLO' ? 'Falta material para alcanzar la tolerancia.' : 'Peso dentro de tolerancia. Podés confirmar.';
-  }
-  $('#signal').className = `signal ${signal.toLowerCase()}`;
-  $('#signal').textContent = `${signal} · ${message}`;
-  $('#record').disabled = busy || signal !== 'VERDE';
-  $('#zero').disabled = busy || signal === 'ROJO';
 }
 async function loadDevices() {
   try {
@@ -74,10 +88,18 @@ async function loadDevices() {
     // Reflejar la lectura física en tiempo real sin modificar todavía la pesada
     // de la formulación. El botón "Leer balanza" sigue siendo el que la toma.
     liveWeightKg = device?.latest?.weightKg != null ? Number(device.latest.weightKg) : null;
-    if (session && liveWeightKg != null) {
-      $('#weight').textContent = kg(liveWeightKg);
-      $('#gross').textContent = `Lectura en vivo: ${kg(liveWeightKg)} kg · Tara: ${kg(session.zeroOffsetKg)}`;
-      updateLiveSignal(liveWeightKg);
+    if (session && device?.deviceId === 'balanza-usb-local' && liveWeightKg != null) {
+      try {
+        const liveSession = await request(`/api/sessions/${session.id}/live`);
+        session = liveSession;
+        $('#weight').textContent = kg(session.currentWeightKg);
+        $('#signal').className = `signal ${session.signal.toLowerCase()}`;
+        $('#signal').textContent = `${session.signal} · ${session.message}`;
+        updateWeightProgress(session);
+        $('#record').disabled = busy || !session.canRecord;
+        $('#zero').disabled = busy || !session.canZero;
+        $('#hardware-live').textContent = `Lectura HX711 por USB local: raw ${device.latest.raw} · ${device.latest.stable ? 'estable' : 'inestable'} · ${device.latest.tared ? 'tara aplicada' : 'sin tara'} · ${device.latest.calibrated ? 'calibrada' : 'sin calibrar'}`;
+      } catch { /* El último estado queda visible hasta recibir una lectura nueva. */ }
     }
   } catch { $('#device-status').textContent = 'Balanza Wi‑Fi: servidor no disponible'; }
 }
@@ -90,51 +112,38 @@ async function run(task, errorId = '#work-error') {
 }
 async function act(action, payload = {}) {
   session = await request(`/api/sessions/${session.id}/${action}`, { method: 'POST', body: JSON.stringify(payload) });
-  $('#simulated').value = session.simulatedWeightKg;
 }
 document.querySelectorAll('[data-polyol]').forEach(button => button.onclick = () => { $('#polyol').value = button.dataset.polyol; });
 $('#start').onclick = () => run(async () => {
   session = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ productCode: $('#product').value.trim().toUpperCase(), operator: $('#operator').value.trim(), polyolKg: Number($('#polyol').value), polyolValidated: $('#polyol-valid').checked, isocyanateValidated: $('#iso-valid').checked }) });
   localStorage.setItem('balanza-session', session.id);
-  $('#simulated').value = session.simulatedWeightKg;
 }, '#start-error');
-$('#apply-weight').onclick = () => run(async () => {
-  if ($('#simulated').value.trim() === '') throw new Error('Ingresá una lectura.');
-  await act('simulate', { weightKg: Number($('#simulated').value) });
+$('#zero').onclick = () => run(async () => {
+  if (liveWeightKg != null) await act('live-weight');
+  await act('zero');
 });
-$('#live-weight').onclick = () => run(() => act('live-weight'));
-$('#zero').onclick = () => run(() => act('zero'));
 $('#record').onclick = () => run(async () => {
   if (liveWeightKg != null) await act('live-weight');
   await act('record', { expectedMaterial: session.currentStep?.material });
 });
-$('#reset').onclick = () => run(() => act('reset', { material: session.currentStep?.material }));
-$('#undo').onclick = () => run(() => act('reset', { material: session.entries.filter(e => !e.voidedAt).at(-1)?.material }));
 $('#finish').onclick = () => run(() => act('finish'));
-$('#refresh').onclick = () => run(async () => { session = await request(`/api/sessions/${session.id}`); $('#simulated').value = session.simulatedWeightKg; });
-$('#new').onclick = () => { if (busy) return; session = null; localStorage.removeItem('balanza-session'); render(); loadSessions(); };
+$('#new').onclick = () => { if (busy) return; session = null; localStorage.removeItem('balanza-session'); render(); };
 async function resume(id) {
   session = await request(`/api/sessions/${encodeURIComponent(id)}`);
   localStorage.setItem('balanza-session', session.id);
-  $('#simulated').value = session.simulatedWeightKg;
-}
-async function loadSessions() {
-  try {
-    const sessions = await request('/api/sessions');
-    $('#sessions').replaceChildren(...sessions.slice().reverse().map(s => {
-      const button = document.createElement('button'); button.className = 'chip';
-      button.textContent = `${s.id} · ${s.productName} · ${s.status}`;
-      button.onclick = () => run(() => resume(s.id), '#start-error'); return button;
-    }));
-  } catch (error) { $('#start-error').textContent = error.message; }
 }
 run(async () => {
   const products = await request('/api/products');
   $('#products').replaceChildren(...products.map(p => {
-    const button = document.createElement('button'); button.className = 'chip'; button.textContent = `${p.code} · ${p.name}`;
-    button.onclick = () => { $('#product').value = p.code; }; return button;
+    const button = document.createElement('button'); button.className = 'formula-choice';
+    const components = (p.formula || p.materials || p.steps || []).map(item => item.name || item.material).filter(Boolean).join(' · ');
+    button.innerHTML = `<strong>${escape(p.name || p.code)}</strong><small>${escape(p.code)}${components ? ` · ${escape(components)}` : ''}</small>`;
+    button.onclick = () => {
+      $('#product').value = p.code;
+      document.querySelectorAll('.formula-choice').forEach(choice => choice.classList.remove('selected'));
+      button.classList.add('selected');
+    }; return button;
   }));
-  await loadSessions();
   const saved = localStorage.getItem('balanza-session');
   if (saved) await resume(saved);
 }, '#start-error');

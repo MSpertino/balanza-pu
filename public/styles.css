@@ -12,7 +12,11 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .voided { opacity: .65; text-decoration: line-through; }
 details { margin-top: 24px; } summary { cursor: pointer; font-weight: 700; }
 #start-card label { display: block; margin: 12px 0 6px; }
-.finish, .actions { flex-wrap: wrap; }
+.finish, .actions, .site-actions { flex-wrap: wrap; }
+.site-actions { display: flex; gap: 10px; }
+.records-card label { display: grid; gap: 8px; max-width: 320px; }
+.records-card select { border: 2px solid #cbd8ce; border-radius: 10px; padding: 12px; font: inherit; }
+.record-content { background: #10251b; color: #e8f3eb; border-radius: 12px; padding: 20px; overflow: auto; min-height: 240px; white-space: pre-wrap; line-height: 1.5; }
 #gross { font-size: .85rem; color: #a9c4b3; }
 input[type="checkbox"] { width: auto; margin-right: 8px; }
 .top-nav { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
@@ -30,4 +34,147 @@ input[type="checkbox"] { width: auto; margin-right: 8px; }
 .formula-item p { margin: 5px 0 0; }
 .formula-tag { display: inline-block; background: #e7eee9; color: #22583f; border-radius: 999px; padding: 7px 10px; margin: 3px 4px 3px 0; font-size: .85rem; }
 .formula-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.formula-layout { grid-template-columns: 1fr; }
+.formula-library-head, .formula-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.formula-library-head h2 { margin: 0; }
+#formula-select { min-width: min(100%, 420px); border: 2px solid #cbd8ce; border-radius: 10px; padding: 12px; font: inherit; font-weight: 700; color: #22583f; background: white; }
+.formula-detail { margin-top: 18px; }
+.formula-detail-head strong { font-size: 1.1rem; }
+.formula-modal[hidden] { display: none; }
+.formula-modal { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px; background: #10251b99; }
+.formula-modal-card { width: min(100%, 430px); padding: 24px; border: 1px solid #dbe4dd; border-radius: 16px; background: white; box-shadow: 0 20px 60px #10251b44; }
+.formula-modal-card h2 { margin: 0 0 10px; }
+.formula-modal-card p { margin: 0; color: #466154; }
+.formula-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+.danger { border: 0; border-radius: 10px; padding: 13px 18px; font: inherit; font-weight: 750; cursor: pointer; background: #c74136; color: white; }
 @media (max-width: 750px) { .form-grid, .material-row, .formula-layout { grid-template-columns: 1fr; } .top-nav { justify-content: flex-start; } }
+
+/* Vista de operador: información grande, ordenada y visible de un vistazo. */
+body { min-height: 100vh; }
+main { max-width: 1320px; padding: 18px 24px 28px; }
+header { margin-bottom: 16px; }
+header h1 { font-size: clamp(1.8rem, 3vw, 2.65rem); }
+.card { padding: 22px; margin-bottom: 14px; }
+.start-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.lead { color: #53675b; margin: 4px 0 0; font-size: 1.05rem; }
+.start-title h2 { font-size: clamp(1.7rem, 3vw, 2.3rem); }
+.start-title > .secondary { align-self: center; }
+.formula-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 12px; margin: 18px 0 20px; }
+.formula-choice { text-align: left; white-space: normal; min-height: 104px; padding: 16px; background: #f0f6f2; color: #1c5c40; border: 3px solid transparent; }
+.formula-choice:hover, .formula-choice.selected { background: #e0f3e7; border-color: #2b8a5b; }
+.formula-choice strong, .formula-choice small { display: block; }
+.formula-choice strong { font-size: 1.15rem; margin-bottom: 7px; }
+.formula-choice small { font-weight: 600; line-height: 1.4; color: #527263; }
+.setup-panel { background: #f5f8f5; border-radius: 15px; padding: 16px 18px; }
+.setup-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.setup-heading h3 { margin: 0; font-size: 1.15rem; }
+.setup-heading span { color: #6b7c72; font-size: .9rem; }
+.setup-grid { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 14px; }
+.setup-grid > label, .technical-product { display: block; margin: 12px 0 0; font-weight: 750; }
+.setup-grid input, .technical-product input { margin-top: 6px; }
+.checks { margin-top: 12px; font-weight: 750; }
+.field-label { display: block; margin-bottom: 7px; }
+.checks label { display: inline-block; margin: 5px 14px 0 0; font-weight: 600; }
+.compact-chips { margin-top: 7px; }
+.compact-chips .chip { padding: 6px 9px; font-size: .78rem; }
+.start-row { justify-content: flex-end; margin-top: 14px; }
+.start-row button { min-width: 220px; font-size: 1.08rem; padding: 15px 20px; }
+.saved-formulas { margin-top: 14px; }
+.work-head { margin-bottom: 14px; }
+.work-head h2 { font-size: clamp(1.5rem, 2.5vw, 2.2rem); }
+.work-layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, .85fr); gap: 16px; align-items: start; }
+.work-main, .work-side { min-width: 0; }
+.current-step { border: 3px solid #2b8a5b; border-radius: 16px; padding: 18px 20px; background: #f3fbf5; }
+.step-kicker { color: #277451; font-size: .85rem; font-weight: 900; letter-spacing: .12em; }
+#step { margin: 5px 0 5px; font-size: clamp(1.8rem, 4vw, 3rem); color: #143f2b; }
+#target { margin: 0 0 14px; font-size: 1.1rem; font-weight: 700; }
+.weight-progress { margin: 12px 0 14px; }
+.progress-header, .progress-range { display: flex; justify-content: space-between; gap: 12px; color: #466154; font-size: .86rem; }
+.progress-header { margin-bottom: 7px; font-size: .95rem; }
+.progress-track { position: relative; height: 30px; overflow: visible; border: 2px solid #aebfb3; border-radius: 999px; background: #e9efeb; }
+.progress-safe-range { position: absolute; z-index: 1; top: 0; bottom: 0; background: #b8e8c5; border-left: 3px solid #22894e; border-right: 3px solid #22894e; }
+.progress-fill { position: relative; z-index: 2; height: 100%; width: 0; border-radius: inherit; background: #e2ad16; transition: width .15s ease, background-color .15s ease; opacity: .9; }
+.progress-fill.verde { background: #2b9a5b; }
+.progress-fill.amarillo { background: #e2ad16; }
+.progress-fill.rojo { background: #c74136; }
+.progress-marker { position: absolute; z-index: 3; top: -7px; bottom: -7px; width: 4px; border-radius: 3px; background: #174f32; box-shadow: 0 0 0 2px white; transform: translateX(-50%); }
+.progress-marker::after { display: none; }
+.progress-range { margin-top: 22px; font-weight: 700; }
+.progress-help { margin: 6px 0 0; color: #527263; font-size: .78rem; font-weight: 650; }
+.signal { font-size: 1.05rem; padding: 13px 16px; }
+.scale { margin: 16px 0; padding: 18px; }
+.scale strong { font-size: clamp(4rem, 10vw, 7.2rem); }
+.scale p { margin: 4px 0 0; }
+.main-actions { margin-top: 0; }
+.main-actions button { min-height: 56px; font-size: 1.08rem; }
+.operator-options { margin-top: 12px; }
+.operator-options summary { color: #53675b; font-size: .9rem; }
+.formula-heading { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #e0e9e2; padding-bottom: 10px; }
+.formula-heading h3, .registered h3 { margin: 3px 0 0; }
+.progress-count { background: #e7eee9; color: #22583f; padding: 7px 10px; border-radius: 999px; font-weight: 800; font-size: .85rem; }
+.recipe-list { display: grid; gap: 8px; margin-top: 12px; }
+.recipe-row { display: grid; grid-template-columns: 38px 1fr auto; gap: 10px; align-items: center; border: 2px solid #e0e9e2; border-radius: 12px; padding: 10px; background: #fbfdfb; }
+.recipe-row.current { border-color: #2b8a5b; background: #e7f8eb; box-shadow: 0 3px 0 #2b8a5b; }
+.recipe-row.done { color: #527263; background: #f2f6f3; }
+.recipe-number { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: #dbe9df; color: #22583f; font-weight: 900; }
+.recipe-row.current .recipe-number { background: #2b8a5b; color: white; }
+.recipe-name { font-weight: 850; font-size: 1rem; }
+.recipe-target { font-size: .82rem; color: #5c7165; text-align: right; white-space: nowrap; }
+.recipe-state { grid-column: 2 / -1; color: #277451; font-size: .76rem; font-weight: 900; letter-spacing: .08em; }
+.registered { margin-top: 18px; border-top: 2px solid #e0e9e2; padding-top: 10px; }
+.registered h3 { font-size: 1rem; }
+.registered .entry { padding: 7px 0; font-size: .9rem; }
+.finish { margin-top: 14px; }
+#session-id, #gross, #hardware-live { display: none; }
+.progress-help { display: none; }
+.registered .muted { display: none; }
+@media (max-width: 900px) { .work-layout { grid-template-columns: 1fr; } .work-side { order: 2; } .setup-grid { grid-template-columns: 1fr 1fr; } .checks { grid-column: 1 / -1; } }
+@media (max-width: 650px) { main { padding: 12px; } .start-title, .setup-heading { flex-direction: column; } .setup-grid { grid-template-columns: 1fr; } .checks { grid-column: auto; } .start-row { align-items: stretch; } .start-row button { width: 100%; } .work-layout { gap: 12px; } .recipe-target { white-space: normal; } }
+
+/* Vista compacta para operar sin desplazarse en una pantalla de escritorio. */
+@media (min-width: 901px) {
+  main { padding: 8px 18px 12px; }
+  header { margin-bottom: 8px; }
+  header h1 { font-size: clamp(1.7rem, 2.6vw, 2.25rem); }
+  .card { padding: 14px 18px; margin-bottom: 8px; }
+  .start-title h2 { font-size: 1.8rem; }
+  .formula-choices { gap: 8px; margin: 10px 0 12px; }
+  .formula-choice { min-height: 76px; padding: 10px 12px; }
+  .formula-choice strong { font-size: 1rem; margin-bottom: 3px; }
+  .formula-choice small { font-size: .78rem; }
+  .setup-panel { padding: 10px 12px; }
+  .setup-grid { gap: 8px; }
+  .setup-grid > label, .technical-product { margin-top: 6px; }
+  .setup-grid input, .technical-product input { margin-top: 3px; padding: 9px 11px; }
+  .compact-chips { margin-top: 3px; }
+  .start-row { margin-top: 8px; }
+  .start-row button { padding: 10px 16px; }
+  .work-head { margin-bottom: 7px; }
+  .work-head h2 { font-size: 1.65rem; }
+  .work-layout { gap: 10px; }
+  .current-step { padding: 11px 14px; }
+  .step-kicker { font-size: .72rem; }
+  #step { font-size: clamp(1.65rem, 3vw, 2.35rem); margin: 2px 0; }
+  #target { font-size: .95rem; margin-bottom: 8px; }
+  .weight-progress { margin: 7px 0 9px; }
+  .progress-track { height: 24px; }
+  .progress-header, .progress-range { font-size: .78rem; }
+  .progress-marker { top: -5px; bottom: -5px; }
+  .signal { padding: 9px 12px; font-size: .92rem; }
+  .scale { margin: 9px 0; padding: 9px 14px; }
+  .scale strong { font-size: clamp(3.5rem, 8vw, 5.5rem); }
+  .main-actions { gap: 10px; }
+  .main-actions button { min-height: 46px; font-size: 1rem; padding: 10px 14px; }
+  .formula-heading { padding-bottom: 6px; }
+  .recipe-list { gap: 5px; margin-top: 7px; }
+  .recipe-row { padding: 6px 8px; grid-template-columns: 30px 1fr auto; }
+  .recipe-number { width: 25px; height: 25px; }
+  .recipe-name { font-size: .92rem; }
+  .recipe-target { font-size: .72rem; }
+  .recipe-state { font-size: .65rem; }
+  .registered { margin-top: 9px; padding-top: 6px; }
+  .registered h3 { font-size: .88rem; }
+  .registered .entry { padding: 4px 0; font-size: .8rem; }
+  .finish { margin-top: 8px; gap: 8px; }
+  .finish button { padding: 9px 12px; font-size: .88rem; }
+}

@@ -6,24 +6,33 @@
 </head>
 <body>
   <main>
-    <header><div><p class="eyebrow">PLANTA · TRAZABILIDAD</p><h1>Balanza de formulación</h1><p id="device-status" class="device-status offline">Balanza: buscando dispositivo…</p></div><nav class="top-nav"><a class="secondary" href="/formulas.html">Configurar fórmulas</a><a class="secondary" href="/api/export.csv">Exportar registros</a></nav></header>
-    <section class="card" id="start-card">
-      <h2>Comenzar formulación</h2>
-      <label for="operator">Operador</label><input id="operator" placeholder="Nombre del operador">
-      <label for="polyol">Poliol cargado (kg)</label><input id="polyol" type="number" min="0.001" max="1000000" step="any" value="190"><div class="chips"><button class="chip" data-polyol="190">190 kg</button><button class="chip" data-polyol="95">95 kg</button><button class="chip" data-polyol="142.5">142,5 kg</button></div><label><input type="checkbox" id="polyol-valid"> Poliol cargado</label><label><input type="checkbox" id="iso-valid"> Isocianato cargado</label><label for="product">Producto SAP</label><div class="start-row"><input id="product" placeholder="Ej.: SAP-001" autofocus><button id="start">Iniciar</button></div>
-      <p id="start-error" class="error" role="alert"></p><div id="products" class="chips"></div>
-      <h3>Formulaciones guardadas</h3><div id="sessions" class="chips"></div>
+    <header><div><p class="eyebrow">PLANTA · TRAZABILIDAD</p><h1>Balanza de formulación</h1><p id="device-status" class="device-status offline">Balanza: buscando dispositivo…</p></div><div class="site-actions"><a class="secondary" href="/records.html">Ver registros</a><a class="secondary" href="/api/export.csv" download="pesadas.csv">Descargar CSV</a></div></header>
+    <section class="card start-card" id="start-card">
+      <div class="start-title"><div><h2>Elegí la fórmula</h2></div><a class="secondary" href="/formulas.html">Configurar fórmulas</a></div>
+      <div id="products" class="formula-choices"></div>
+      <div class="setup-panel">
+        <div class="setup-heading"><h3>Preparación</h3></div>
+        <div class="setup-grid">
+          <label for="operator">Operador<input id="operator" placeholder="Nombre del operador"></label>
+          <label for="polyol">Poliol cargado (kg)<input id="polyol" type="number" min="0.001" max="1000000" step="any" value="190"><span class="chips compact-chips"><button class="chip" data-polyol="190">190 kg</button><button class="chip" data-polyol="95">95 kg</button><button class="chip" data-polyol="142.5">142,5 kg</button></span></label>
+          <div class="checks"><span class="field-label">Controles previos</span><label><input type="checkbox" id="polyol-valid"> Poliol cargado</label><label><input type="checkbox" id="iso-valid"> Isocianato cargado</label></div>
+        </div>
+        <input id="product" type="hidden" value="">
+        <div class="start-row"><button id="start">Comenzar a pesar</button></div>
+      </div>
+      <p id="start-error" class="error" role="alert"></p>
     </section>
     <section class="card hidden" id="work-card">
-      <div class="work-head"><div><p class="eyebrow">FORMULACIÓN</p><h2 id="product-name"></h2><p id="session-id" class="muted"></p></div><span id="status" class="status"></span></div>
-      <h3 id="step"></h3><p id="target"></p><div id="signal" class="signal" role="status" aria-live="polite"></div>
-      <div class="scale"><span>PESO NETO DEL RECIPIENTE ACTUAL</span><strong id="weight">0</strong><small>kg</small><p id="gross"></p><p id="hardware-live">Lectura HX711: esperando datos…</p></div>
-      <div class="simulator"><label for="simulated">Peso de prueba (kg)<input id="simulated" type="number" min="0" max="1000000" step="0.000001" value="0"></label><div class="simulator-actions"><button class="secondary" id="apply-weight">Usar peso de prueba</button><button class="secondary" id="live-weight">Leer balanza</button></div></div>
-      <div class="actions"><button class="secondary" id="zero">Tarar recipiente</button><button id="record">OK · Registrar material</button></div>
-      <details><summary>Corregir</summary><div class="actions"><button class="secondary" id="reset">Reiniciar actual</button><button class="secondary" id="undo">Repetir último</button></div></details>
-      <h3>Fórmula proporcional</h3><div id="recipe"></div>
-      <h3>Pesadas registradas</h3><div id="entries" class="entries"></div>
-      <div class="finish"><button class="secondary" id="refresh">Actualizar estado</button><button class="secondary" id="finish">Finalizar formulación</button><button class="secondary" id="new">Volver al inicio</button></div>
+      <div class="work-head"><div><h2 id="product-name"></h2><p id="session-id" class="muted"></p></div><span id="status" class="status"></span></div>
+      <div class="work-layout">
+        <div class="work-main">
+          <section class="current-step" aria-live="polite"><div class="step-kicker">PESAR AHORA</div><h3 id="step"></h3><p id="target"></p><div class="weight-progress" aria-label="Avance del peso"><div class="progress-header"><strong>Rango</strong><span id="progress-value"></span></div><div class="progress-track"><div id="progress-safe-range" class="progress-safe-range"></div><div id="progress-fill" class="progress-fill"></div><span id="progress-min-marker" class="progress-marker min-marker"></span><span id="progress-max-marker" class="progress-marker max-marker"></span></div><div class="progress-range"><span id="progress-min"></span><span id="progress-max"></span></div></div><div id="signal" class="signal" role="status" aria-live="polite"></div></section>
+          <div class="scale"><span>PESO ACTUAL</span><strong id="weight">0</strong><small>kg</small><p id="gross"></p><p id="hardware-live">Lectura HX711: esperando datos…</p></div>
+          <div class="actions main-actions"><button class="secondary" id="zero">Tarar recipiente</button><button id="record">OK · Registrar material</button></div>
+        </div>
+        <aside class="work-side"><div class="formula-heading"><div><h3>Pasos</h3></div><span id="progress-count" class="progress-count"></span></div><div id="recipe" class="recipe-list"></div><div class="registered"><h3>Registrados</h3><div id="entries" class="entries"></div></div></aside>
+      </div>
+      <div class="finish"><button class="secondary" id="finish">Finalizar formulación</button><button class="secondary" id="new">Elegir otra fórmula</button></div>
       <p id="work-error" class="error" role="alert"></p>
     </section>
   </main><script type="module" src="/app.js"></script>

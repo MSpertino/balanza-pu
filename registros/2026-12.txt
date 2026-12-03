@@ -1,0 +1,128 @@
+FORMULACIÓN FORM-00043
+Inicio: 2/12/2026, 11:59:07
+Fin: 2/12/2026, 12:00:05
+Operador: Luciano
+Fórmula SAP: PRUEBA-CASA · Prueba casera: disco, mayonesa y turron
+Poliol cargado: 1 kg
+Validaciones previas: POLIOL, ISOCIANATO
+Materiales:
+- TEST-DISCO · objetivo 0.09 kg · rango 0.08549999999999999–0.0945 kg · peso 0.08759 kg · tara 0 kg · resultado OK · registrado 2/12/2026, 12:00:02
+
+FORMULACIÓN FORM-00044
+Inicio: 2/12/2026, 12:00:20
+Fin: 2/12/2026, 12:00:58
+Operador: Luciano
+Fórmula SAP: PRUEBA-CASA · Prueba casera: disco, mayonesa y turron
+Poliol cargado: 1 kg
+Validaciones previas: POLIOL, ISOCIANATO
+Materiales:
+- TEST-DISCO · objetivo 0.09 kg · rango 0.08549999999999999–0.0945 kg · peso 0.08796 kg · tara 0 kg · resultado OK · registrado 2/12/2026, 12:00:54
+
+FORMULACIÓN FORM-00048
+Inicio: 3/12/2026, 07:34:22
+Fin: 3/12/2026, 07:35:22
+Operador: Luciano
+Fórmula SAP: PRUEBA-CASA · Prueba casera: disco, mayonesa y turron
+Poliol cargado: 1 kg
+Validaciones previas: POLIOL, ISOCIANATO
+Materiales:
+- TEST-DISCO · objetivo 0.09 kg · rango 0.08549999999999999–0.0945 kg · peso 0.08819999999999999 kg · tara 0.00099 kg · resultado OK · registrado 3/12/2026, 07:35:20
+
+FORMULACIÓN FORM-00050
+Inicio: 3/12/2026, 07:52:13
+Fin: 3/12/2026, 08:02:06
+Operador: Luciano
+Fórmula SAP: PRUEBA-CASA · Prueba casera: disco, mayonesa y turron
+Poliol cargado: 1 kg
+Validaciones previas: POLIOL, ISOCIANATO
+Materiales:
+- TEST-DISCO · objetivo 0.09 kg · rango 0.08549999999999999–0.0945 kg · peso 0.08967 kg · tara 0 kg · resultado OK · registrado 3/12/2026, 08:01:52
+
+FORMULACIÓN FORM-00053
+Inicio: 3/12/2026, 08:10:32
+Fin: 3/12/2026, 08:11:32
+Operador: Luciano
+Fórmula SAP: PRUEBA-CASA · Prueba casera: disco, mayonesa y turron
+Poliol cargado: 1 kg
+Validaciones previas: POLIOL, ISOCIANATO
+Materiales:
+- TEST-DISCO · objetivo 0.09 kg · rango 0.08549999999999999–0.0945 kg · peso 0.08714 kg · tara 0 kg · resultado OK · registrado 3/12/2026, 08:11:01
+- TEST-CELU · objetivo 0.23 kg · rango 0.2185–0.24150000000000002 kg · peso 0.23879 kg · tara 0 kg · resultado OK · registrado 3/12/2026, 08:11:29
+
+FORMULACIÓN FORM-00054
+Inicio: 3/12/2026, 08:12:42
+Fin: 3/12/2026, 08:13:21
+Operador: Luciano
+Fórmula SAP: PRUEBA-CASA · Prueba casera: disco, mayonesa y turron
+Poliol cargado: 1 kg
+Validaciones previas: POLIOL, ISOCIANATO
+Materiales:
+- TEST-DISCO · objetivo 0.09 kg · rango 0.08549999999999999–0.0945 kg · peso 0.08721999999999999 kg · tara 0 kg · resultado OK · registrado 3/12/2026, 08:12:50
+- TEST-CELU · objetivo 0.23 kg · rango 0.2185–0.24150000000000002 kg · peso 0.23873 kg · tara 0 kg · resultado OK · registrado 3/12/2026, 08:13:12
+
+FORMULACIÓN FORM-00055
+Inicio: 3/12/2026, 08:13:37
+Fin: 3/12/2026, 08:13:59
+Operador: Luciano
+Fórmula SAP: PRUEBA-CASA · Prueba casera: disco, mayonesa y turron
+Poliol cargado: 1 kg
+Validaciones previas: POLIOL, ISOCIANATO
+Materiales:
+- TEST-DISCO · objetivo 0.09 kg · rango 0.08549999999999999–0.0945 kg · peso 0.08709 kg · tara 0 kg · resultado OK · registrado 3/12/2026, 08:13:44
+- TEST-CELU · objetivo 0.23 kg · rango 0.2185–0.24150000000000002 kg · peso 0.23903 kg · tara 0 kg · resultado OK · registrado 3/12/2026, 08:13:56
+
+FORMULACIÓN FORM-00058
+Inicio: 3/12/2026, 08:39:31
+Fin: 3/12/2026, 08:40:19
+Operador: Luciano
+Fórmula SAP: PRUEBA-CASA · Prueba casera: disco, mayonesa y turron
+Poliol cargado: 1 kg
+Validaciones previas: POLIOL, ISOCIANATO
+Materiales:
+- TEST-DISCO · objetivo 0.09 kg · rango 0.081–0.099 kg · peso 0.09459999999999999 kg · tara 0 kg · resultado OK · registrado 3/12/2026, 08:39:36
+- TEST-CELU · objetivo 0.23 kg · rango 0.2185–0.24150000000000002 kg · peso 0.22562000000000001 kg · tara 0 kg · resultado OK · registrado 3/12/2026, 08:40:15
+
+FORMULACIÓN FORM-00072
+Inicio: 3/12/2026, 11:36:39
+Fin: 3/12/2026, 11:37:03
+Operador: Luciano
+Fórmula SAP: PRUEBA-CASA · Prueba casera: disco, mayonesa y turron
+Poliol cargado: 1 kg
+Validaciones previas: POLIOL, ISOCIANATO
+Materiales:
+- TEST-DISCO · objetivo 0.095 kg · rango 0.0931–0.0969 kg · peso 0.09627 kg · tara 0 kg · resultado OK · registrado 3/12/2026, 11:36:44
+- TEST-CELU · objetivo 0.254 kg · rango 0.2413–0.2667 kg · peso 0.25277000000000005 kg · tara 0.09633 kg · resultado OK · registrado 3/12/2026, 11:37:01
+
+FORMULACIÓN FORM-00073
+Inicio: 3/12/2026, 11:40:03
+Fin: 3/12/2026, 11:40:37
+Operador: Luciano
+Fórmula SAP: PRUEBA-CASA · Prueba casera: disco, mayonesa y turron
+Poliol cargado: 1 kg
+Validaciones previas: POLIOL, ISOCIANATO
+Materiales:
+- TEST-DISCO · objetivo 0.095 kg · rango 0.0931–0.0969 kg · peso 0.09572 kg · tara 0 kg · resultado OK · registrado 3/12/2026, 11:40:15
+- TEST-CELU · objetivo 0.254 kg · rango 0.2413–0.2667 kg · peso 0.25249 kg · tara 0.09573000000000001 kg · resultado OK · registrado 3/12/2026, 11:40:30
+
+FORMULACIÓN FORM-00075
+Inicio: 3/12/2026, 11:44:28
+Fin: 3/12/2026, 11:44:38
+Operador: Luciano
+Fórmula SAP: PRUEBA-CASA · Prueba casera: disco, mayonesa y turron
+Poliol cargado: 1 kg
+Validaciones previas: POLIOL, ISOCIANATO
+Materiales:
+- TEST-DISCO · objetivo 0.095 kg · rango 0.0931–0.0969 kg · peso 0.09604 kg · tara 0 kg · resultado OK · registrado 3/12/2026, 11:44:30
+- TEST-CELU · objetivo 0.254 kg · rango 0.2413–0.2667 kg · peso 0.25274 kg · tara 0.0959 kg · resultado OK · registrado 3/12/2026, 11:44:38
+
+FORMULACIÓN FORM-00077
+Inicio: 3/12/2026, 11:54:41
+Fin: 3/12/2026, 11:54:53
+Operador: Luciano
+Fórmula SAP: PRUEBA-CASA · Prueba casera: disco, mayonesa y turron
+Poliol cargado: 1 kg
+Validaciones previas: POLIOL, ISOCIANATO
+Materiales:
+- TEST-DISCO · objetivo 0.095 kg · rango 0.0931–0.0969 kg · peso 0.09642 kg · tara 0 kg · resultado OK · registrado 3/12/2026, 11:54:44
+- TEST-CELU · objetivo 0.254 kg · rango 0.2413–0.2667 kg · peso 0.25256 kg · tara 0.09639 kg · resultado OK · registrado 3/12/2026, 11:54:52
+

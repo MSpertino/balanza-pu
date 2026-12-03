@@ -1,5 +1,5 @@
 ﻿import http from 'node:http';
-import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
+import { appendFile, readFile, mkdir, readdir, writeFile, rename } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SerialPort } from 'serialport';
@@ -18,6 +18,7 @@ try {
 }
 const devicesFile = resolve(process.env.DEVICES_FILE || resolve(root, 'data/devices.json'));
 const formulasFile = resolve(process.env.FORMULAS_FILE || resolve(root, 'data/formulas.json'));
+const recordsDir = resolve(process.env.RECORDS_DIR || resolve(root, 'registros'));
 try {
   const savedFormulas = JSON.parse(await readFile(formulasFile, 'utf8'));
   if (Array.isArray(savedFormulas) && savedFormulas.length) setProducts(savedFormulas);
@@ -35,7 +36,9 @@ try {
 const localSerialPath = process.env.SERIAL_PORT || 'COM6';
 const localDeviceId = 'balanza-usb-local';
 const localDeviceToken = 'local-usb-token';
+const allowSimulation = process.env.ALLOW_SIMULATION === '1';
 let localSerialPort;
+let serialReconnectTimer;
 
 function ensureLocalDevice() {
   let device = deviceState.devices.find(item => item.deviceId === localDeviceId);
@@ -71,16 +74,28 @@ function ingestSerialLine(line) {
 }
 
 function startLocalSerial() {
+  if (localSerialPort && (localSerialPort.isOpen || localSerialPort.opening)) return;
   localSerialPort = new SerialPort({ path: localSerialPath, baudRate: 115200, autoOpen: false, rtscts: false, hupcl: false });
   const parser = localSerialPort.pipe(new ReadlineParser({ delimiter: '\n' }));
   parser.on('data', ingestSerialLine);
-  localSerialPort.on('error', error => console.error(`Balanza USB ${localSerialPath}: ${error.message}`));
+  const reconnect = () => {
+    localSerialPort = null;
+    clearTimeout(serialReconnectTimer);
+    serialReconnectTimer = setTimeout(startLocalSerial, 2000);
+  };
+  localSerialPort.on('error', error => {
+    console.error(`Balanza USB ${localSerialPath}: ${error.message}`);
+    reconnect();
+  });
+  localSerialPort.on('close', reconnect);
   localSerialPort.open(error => {
-    if (error) console.error(`No se pudo abrir ${localSerialPath}. Cerrá el monitor serie para usar la lectura USB local.`);
+    if (error) {
+      console.error(`No se pudo abrir ${localSerialPath}. Cerrá el monitor serie para usar la lectura USB local.`);
+      reconnect();
+    }
     else {
       console.log(`Balanza USB local conectada en ${localSerialPath}`);
       // No tocar DTR/RTS: en algunas placas CP210x eso fuerza DOWNLOAD_BOOT.
-      setTimeout(() => localSerialPort.write('T\n'), 700);
     }
   });
 }
@@ -101,6 +116,39 @@ async function persistFormulas(next) {
   await writeFile(`${formulasFile}.tmp`, JSON.stringify(next, null, 2), 'utf8');
   await rename(`${formulasFile}.tmp`, formulasFile);
   setProducts(next);
+}
+function formatRecordDate(value) {
+  return new Date(value).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' });
+}
+async function appendCompletionRecord(session) {
+  const finishedAt = session.finishedAt || new Date().toISOString();
+  const monthFile = resolve(recordsDir, `${finishedAt.slice(0, 7)}.txt`);
+  const validations = session.validations.filter(item => item.confirmed).map(item => item.material).join(', ') || 'ninguna';
+  const lines = [
+    `FORMULACIÓN ${session.id}`,
+    `Inicio: ${formatRecordDate(session.startedAt)}`,
+    `Fin: ${formatRecordDate(finishedAt)}`,
+    `Operador: ${session.operator}`,
+    `Fórmula SAP: ${session.productCode} · ${session.productName}`,
+    `Poliol cargado: ${session.polyolKg} kg`,
+    `Validaciones previas: ${validations}`,
+    'Materiales:'
+  ];
+  for (const entry of session.entries) {
+    const minimum = entry.targetKg * (1 - entry.tolerancePct / 100);
+    const maximum = entry.targetKg * (1 + entry.tolerancePct / 100);
+    lines.push(`- ${entry.material} · objetivo ${entry.targetKg} kg · rango ${minimum}–${maximum} kg · peso ${entry.weightKg} kg · tara ${entry.tareBeforeKg} kg · resultado ${entry.voidedAt ? 'ANULADO' : 'OK'} · registrado ${formatRecordDate(entry.recordedAt)}`);
+  }
+  await mkdir(recordsDir, { recursive: true });
+  await appendFile(monthFile, `${lines.join('\n')}\n\n`, 'utf8');
+}
+async function backfillCompletionRecords() {
+  for (const session of state.sessions.filter(item => item.status === 'FINALIZADA' && item.finishedAt)) {
+    const monthFile = resolve(recordsDir, `${session.finishedAt.slice(0, 7)}.txt`);
+    let existing = '';
+    try { existing = await readFile(monthFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (!existing.includes(`FORMULACIÓN ${session.id}`)) await appendCompletionRecord(session);
+  }
 }
 function normalizeFormula(input) {
   const code = String(input.code || '').trim().toUpperCase();
@@ -178,6 +226,22 @@ async function api(req, res, pathname) {
   }
   if (req.method === 'GET' && pathname === '/api/products') return json(res, 200, products);
   if (req.method === 'GET' && pathname === '/api/formulas') return json(res, 200, products);
+  if (req.method === 'GET' && pathname === '/api/records') {
+    let files = [];
+    try { files = await readdir(recordsDir); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    return json(res, 200, files.filter(file => /^\d{4}-\d{2}\.txt$/.test(file)).sort().reverse());
+  }
+  const recordMatch = pathname.match(/^\/api\/records\/(\d{4}-\d{2}\.txt)$/);
+  if (req.method === 'GET' && recordMatch) {
+    try {
+      const content = await readFile(resolve(recordsDir, recordMatch[1]), 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(content);
+    } catch (error) {
+      if (error.code === 'ENOENT') return json(res, 404, { error: 'Registro mensual inexistente.' });
+      throw error;
+    }
+  }
   const formulaMatch = pathname.match(/^\/api\/formulas\/([^/]+)$/);
   if (req.method === 'DELETE' && formulaMatch) {
     const code = decodeURIComponent(formulaMatch[1]).toUpperCase();
@@ -202,12 +266,29 @@ async function api(req, res, pathname) {
   if (req.method === 'POST' && liveMatch) {
     const index = state.sessions.findIndex(s => s.id === liveMatch[1]);
     if (index < 0) return json(res, 404, { error: 'Formulación inexistente.' });
-    const device = deviceState.devices.find(item => item.lastSeenAt && Date.now() - Date.parse(item.lastSeenAt) <= 15000 && item.latest?.weightKg != null);
+    const recent = item => item.lastSeenAt && Date.now() - Date.parse(item.lastSeenAt) <= 2000 && item.latest?.weightKg != null;
+    const device = deviceState.devices.find(item => item.deviceId === localDeviceId && recent(item)) || deviceState.devices.find(recent);
     if (!device) return json(res, 409, { error: 'No hay una lectura reciente de la balanza.' });
     const session = structuredClone(state.sessions[index]);
-    session.zeroOffsetKg = 0;
     action(session, 'simulate', { weightKg: device.latest.weightKg });
+    session.scaleStable = Boolean(device.latest.stable);
+    session.scaleReceivedAt = device.latest.receivedAt;
+    session.scaleSource = 'USB';
     const next = structuredClone(state); next.sessions[index] = session; await persist(next);
+    return json(res, 200, view(session));
+  }
+  const liveViewMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/live$/);
+  if (req.method === 'GET' && liveViewMatch) {
+    const index = state.sessions.findIndex(s => s.id === liveViewMatch[1]);
+    if (index < 0) return json(res, 404, { error: 'Formulación inexistente.' });
+    const recent = item => item.lastSeenAt && Date.now() - Date.parse(item.lastSeenAt) <= 2000 && item.latest?.weightKg != null;
+    const device = deviceState.devices.find(item => item.deviceId === localDeviceId && recent(item)) || deviceState.devices.find(recent);
+    if (!device) return json(res, 409, { error: 'No hay una lectura reciente de la balanza.' });
+    const session = structuredClone(state.sessions[index]);
+    session.simulatedWeightKg = Number(device.latest.weightKg);
+    session.scaleStable = Boolean(device.latest.stable);
+    session.scaleReceivedAt = device.latest.receivedAt;
+    session.scaleSource = 'USB';
     return json(res, 200, view(session));
   }
   const match = pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(simulate|zero|record|reset|finish))?$/);
@@ -216,17 +297,22 @@ async function api(req, res, pathname) {
     if (index < 0) return json(res, 404, { error: 'Formulación inexistente.' });
     if (req.method === 'GET' && !match[2]) return json(res, 200, view(state.sessions[index]));
     if (req.method === 'POST' && match[2]) {
+      if (match[2] === 'simulate' && !allowSimulation) return json(res, 403, { error: 'La simulación está deshabilitada. Usá la balanza USB real.' });
+      if (match[2] === 'record' && !allowSimulation && state.sessions[index].scaleSource !== 'USB') {
+        return json(res, 409, { error: 'No se puede registrar: la lectura no proviene de la balanza USB.' });
+      }
       const session = structuredClone(state.sessions[index]);
       action(session, match[2], await body(req));
       const next = structuredClone(state);
       next.sessions[index] = session;
       await persist(next);
+      if (match[2] === 'finish') await appendCompletionRecord(session);
       return json(res, 200, view(session));
     }
   }
   if (req.method === 'GET' && pathname === '/api/export.csv') {
-    const rows = [['formulacion', 'producto_sap', 'material', 'peso_kg', 'objetivo_kg', 'tolerancia_pct', 'operador', 'fecha', 'estado']];
-    for (const s of state.sessions) for (const e of s.entries) rows.push([s.id, s.productCode, e.material, e.weightKg, e.targetKg, e.tolerancePct, s.operator, e.recordedAt, e.voidedAt ? 'ANULADO' : 'VIGENTE']);
+    const rows = [['formulacion', 'inicio', 'fin', 'operador', 'producto_sap', 'poliol_cargado_kg', 'validaciones_previas', 'material', 'peso_kg', 'objetivo_kg', 'minimo_kg', 'maximo_kg', 'tara_kg', 'resultado', 'fecha', 'estado']];
+    for (const s of state.sessions) for (const e of s.entries) rows.push([s.id, s.startedAt, s.finishedAt || '', s.operator, s.productCode, s.polyolKg, s.validations.filter(item => item.confirmed).map(item => item.material).join(','), e.material, e.weightKg, e.targetKg, e.targetKg * (1 - e.tolerancePct / 100), e.targetKg * (1 + e.tolerancePct / 100), e.tareBeforeKg, e.voidedAt ? 'ANULADO' : 'OK', e.recordedAt, s.status]);
     res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="pesadas.csv"' });
     return res.end('\uFEFF' + rows.map(row => row.map(csvCell).join(';')).join('\r\n'));
   }
@@ -252,5 +338,6 @@ const server = http.createServer((req, res) => {
   }).catch(console.error);
 });
 const host = process.env.HOST || '127.0.0.1';
+await backfillCompletionRecords();
 server.listen(Number(process.env.PORT || 3000), host, () => console.log(`Balanza local: http://${host}:${server.address().port}`));
 startLocalSerial();

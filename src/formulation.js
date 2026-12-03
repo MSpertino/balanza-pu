@@ -22,16 +22,26 @@ export function createSession(input, id) {
     recipe: structuredClone(recipe), operator: String(input.operator || 'Operador demo'), status: 'INICIADA',
     startedAt: new Date().toISOString(), polyolKg: input.polyolKg,
     validations: ['POLIOL', 'ISOCIANATO'].map(material => ({ material, confirmed: true, at: new Date().toISOString() })),
-    simulatedWeightKg: 0, zeroOffsetKg: 0, needsTare: false, entries: [], audit: [] };
+    simulatedWeightKg: 0, zeroOffsetKg: 0, needsTare: true, scaleStable: true,
+    scaleReceivedAt: new Date().toISOString(), scaleSource: 'SIMULATED', entries: [], tares: [], audit: [] };
 }
 export function view(s) {
   const entries = s.entries.filter(e => !e.voidedAt);
   const steps = s.recipe.formula.map(item => ({ ...item, targetKg: s.polyolKg * item.referenceKg / s.recipe.referencePolyolKg }));
   const currentStep = steps[entries.length] || null;
-  const currentWeightKg = Math.max(0, s.simulatedWeightKg - s.zeroOffsetKg);
+  const rawNetWeightKg = s.simulatedWeightKg - s.zeroOffsetKg;
+  const currentWeightKg = Math.max(0, rawNetWeightKg);
+  const scaleSource = s.scaleSource || 'SIMULATED';
+  const scaleStable = scaleSource !== 'USB' || s.scaleStable === true;
+  const scaleAgeMs = s.scaleReceivedAt ? Date.now() - Date.parse(s.scaleReceivedAt) : Infinity;
+  const scaleRecent = scaleSource !== 'USB' || scaleAgeMs <= 2000;
   let signal = 'COMPLETO', message = 'Todos los materiales están registrados.';
   let minKg = null, maxKg = null;
-  if (currentStep && s.needsTare) {
+  const negativeReading = scaleSource === 'USB' && rawNetWeightKg < -0.0005;
+  if (currentStep && negativeReading) {
+    signal = 'AMARILLO';
+    message = 'Lectura negativa. Revisá la calibración o la conexión A+ / A-. No se puede registrar.';
+  } else if (currentStep && s.needsTare) {
     signal = 'AMARILLO';
     message = 'Retirá el recipiente anterior, colocá el siguiente recipiente vacío y pulsá Tarar recipiente.';
   } else if (currentStep) {
@@ -41,8 +51,13 @@ export function view(s) {
     signal = currentWeightKg > maxKg + epsilon ? 'ROJO' : currentWeightKg < minKg - epsilon || currentWeightKg <= 0 ? 'AMARILLO' : 'VERDE';
     message = signal === 'ROJO' ? 'Exceso de peso. Retirá material o reiniciá este aditivo.' : signal === 'AMARILLO' ? 'Falta material para alcanzar la tolerancia.' : 'Peso dentro de tolerancia. Podés confirmar.';
   }
-  return { ...s, currentWeightKg, steps, currentStep, minKg, maxKg, signal, message,
-    canRecord: s.status === 'INICIADA' && !!currentStep && !s.needsTare && signal === 'VERDE',
+  if (currentStep && !s.needsTare && signal === 'VERDE' && (!scaleStable || !scaleRecent)) {
+    signal = 'AMARILLO';
+    message = !scaleStable ? 'Esperando una lectura estable. No retires el material.' : 'Lectura vieja. Esperando datos actuales de la balanza.';
+  }
+  return { ...s, currentWeightKg, rawNetWeightKg, negativeReading, steps, currentStep, minKg, maxKg, signal, message,
+    scaleStable, scaleRecent, scaleAgeMs,
+    canRecord: s.status === 'INICIADA' && !!currentStep && !s.needsTare && !negativeReading && signal === 'VERDE' && scaleStable && scaleRecent,
     canFinish: s.status === 'INICIADA' && !currentStep, canReset: s.status === 'INICIADA',
     canZero: s.status === 'INICIADA' && !!currentStep && signal !== 'ROJO' };
 }
@@ -52,13 +67,22 @@ export function action(s, type, input = {}) {
   if (type === 'simulate') {
     check(typeof input.weightKg === 'number' && Number.isFinite(input.weightKg) && input.weightKg >= 0 && input.weightKg <= 1000000, 'Ingresá una lectura válida entre 0 y 1000000 kg.');
     s.simulatedWeightKg = input.weightKg;
+    s.scaleStable = true; s.scaleReceivedAt = at; s.scaleSource = 'SIMULATED';
   } else if (type === 'zero') {
     check(before.canZero, 'Tara bloqueada. En rojo debés retirar el exceso; para corregir usá reiniciar aditivo.');
-    s.zeroOffsetKg = s.simulatedWeightKg;
+    check(before.scaleStable && before.scaleRecent, 'Esperá una lectura estable y reciente antes de tarar.');
+    const tareKg = s.simulatedWeightKg;
+    s.zeroOffsetKg = tareKg;
     s.needsTare = false;
+    if (!Array.isArray(s.tares)) s.tares = [];
+    s.tares.push({ id: `T-${s.tares.length + 1}`, tareKg, recordedAt: at, material: before.currentStep?.material || null });
   } else if (type === 'record') {
     check(input.expectedMaterial === before.currentStep?.material, 'El paso cambió. Actualizá la pantalla antes de confirmar.');
     check(before.canRecord, before.currentStep ? 'Peso fuera de tolerancia: no se puede confirmar.' : 'Todos los materiales ya fueron registrados.');
+    if (before.scaleSource === 'USB') {
+      check(before.scaleStable, 'No se puede confirmar: la lectura todavía no está estable.');
+      check(before.scaleRecent, 'No se puede confirmar: la lectura de la balanza quedó vieja.');
+    }
     s.entries.push({ id: `P-${s.entries.length + 1}`, material: before.currentStep.material, name: before.currentStep.name,
       weightKg: before.currentWeightKg, targetKg: before.currentStep.targetKg, tolerancePct: before.currentStep.tolerancePct,
       recordedAt: at, scaleKg: s.simulatedWeightKg, tareBeforeKg: s.zeroOffsetKg });
@@ -66,7 +90,8 @@ export function action(s, type, input = {}) {
     // dejamos la balanza lista para que el siguiente empiece desde cero.
     s.simulatedWeightKg = 0;
     s.zeroOffsetKg = 0;
-    s.needsTare = false;
+    s.needsTare = true;
+    s.scaleStable = true; s.scaleReceivedAt = at; s.scaleSource = 'SIMULATED';
   } else if (type === 'reset') {
     const last = s.entries.filter(e => !e.voidedAt).at(-1);
     if (input.material === before.currentStep?.material && before.currentStep.material !== 'POLIOL') {

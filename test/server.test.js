@@ -10,7 +10,7 @@ test('API bloquea exceso, conserva datos al reiniciar y serializa creaciones', a
   const dir = await mkdtemp(join(tmpdir(), 'balanza-test-'));
   let child;
   async function start() {
-    child = spawn(process.execPath, ['server.js'], { env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_FILE: join(dir, 'sessions.json'), DEVICES_FILE: join(dir, 'devices.json') }, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(process.execPath, ['server.js'], { env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_FILE: join(dir, 'sessions.json'), DEVICES_FILE: join(dir, 'devices.json'), RECORDS_DIR: join(dir, 'registros'), ALLOW_SIMULATION: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
     return await new Promise((resolve, reject) => {
       let out = '', errors = '';
       const timer = setTimeout(() => reject(new Error('Timeout de inicio: ' + errors)), 10000);
@@ -30,9 +30,9 @@ test('API bloquea exceso, conserva datos al reiniciar y serializa creaciones', a
     const path = '/api/sessions/' + sessions[0].id;
     await post(path + '/simulate', { weightKg: 9.9 });
     assert.equal((await post(path + '/record', { expectedMaterial: 'MAT-AGUA' })).status, 400);
-    assert.equal((await post(path + '/zero', {})).status, 400);
+    assert.equal((await post(path + '/zero', {})).status, 200);
     assert.equal((await post(path + '/finish', {})).status, 400);
-    await post(path + '/simulate', { weightKg: 2.5 });
+    await post(path + '/simulate', { weightKg: 12.4 });
     assert.equal((await post(path + '/record', { expectedMaterial: 'MAT-AGUA' })).status, 200);
     assert.equal((await fetch(url + '/')).status, 200);
     assert.equal((await fetch(url + '/missing')).status, 404);
@@ -54,6 +54,72 @@ test('API bloquea exceso, conserva datos al reiniciar y serializa creaciones', a
     const stored = JSON.parse(await readFile(join(dir, 'sessions.json'), 'utf8')); assert.equal(stored.sessions.length, 2);
   } finally {
     if (child) await stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('bloquea la simulación por defecto', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'balanza-simulation-test-'));
+  let child;
+  try {
+    child = spawn(process.execPath, ['server.js'], { env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_FILE: join(dir, 'sessions.json'), DEVICES_FILE: join(dir, 'devices.json'), RECORDS_DIR: join(dir, 'registros'), ALLOW_SIMULATION: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const url = await new Promise((resolve, reject) => {
+      let out = '', errors = '';
+      const timer = setTimeout(() => reject(new Error('Timeout de inicio: ' + errors)), 10000);
+      child.stderr.on('data', c => { errors += c; });
+      child.stdout.on('data', c => { out += c; const match = out.match(/http:\/\/127\.0\.0\.1:\d+/); if (match) { clearTimeout(timer); resolve(match[0]); } });
+      child.once('error', e => { clearTimeout(timer); reject(e); });
+      child.once('exit', code => { clearTimeout(timer); reject(new Error(`Servidor terminó ${code}: ${errors}`)); });
+    });
+    const input = { productCode: 'SAP-001', polyolKg: 190, polyolValidated: true, isocyanateValidated: true };
+    const session = await fetch(url + '/api/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }).then(r => r.json());
+    const response = await fetch(url + `/api/sessions/${session.id}/simulate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ weightKg: 2.5 }) });
+    assert.equal(response.status, 403);
+  } finally {
+    if (child) { child.kill(); await once(child, 'exit'); }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('guarda resumen mensual y amplía el CSV al finalizar', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'balanza-record-test-'));
+  let child;
+  try {
+    child = spawn(process.execPath, ['server.js'], { env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_FILE: join(dir, 'sessions.json'), DEVICES_FILE: join(dir, 'devices.json'), RECORDS_DIR: join(dir, 'registros'), ALLOW_SIMULATION: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const url = await new Promise((resolve, reject) => {
+      let out = '', errors = '';
+      const timer = setTimeout(() => reject(new Error('Timeout de inicio: ' + errors)), 10000);
+      child.stderr.on('data', c => { errors += c; });
+      child.stdout.on('data', c => { out += c; const match = out.match(/http:\/\/127\.0\.0\.1:\d+/); if (match) { clearTimeout(timer); resolve(match[0]); } });
+      child.once('error', e => { clearTimeout(timer); reject(e); });
+      child.once('exit', code => { clearTimeout(timer); reject(new Error(`Servidor terminó ${code}: ${errors}`)); });
+    });
+    const post = (path, data) => fetch(url + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const created = await post('/api/sessions', { productCode: 'SAP-001', polyolKg: 190, polyolValidated: true, isocyanateValidated: true }).then(r => r.json());
+    const path = `/api/sessions/${created.id}`;
+    await post(path + '/zero', {});
+    await post(path + '/simulate', { weightKg: 2.5 });
+    await post(path + '/record', { expectedMaterial: 'MAT-AGUA' });
+    await post(path + '/zero', {});
+    await post(path + '/simulate', { weightKg: 0.5 });
+    await post(path + '/record', { expectedMaterial: 'MAT-ADITIVO' });
+    const finished = await post(path + '/finish', {}).then(r => r.json());
+    const monthFile = join(dir, 'registros', `${finished.finishedAt.slice(0, 7)}.txt`);
+    const summary = await readFile(monthFile, 'utf8');
+    assert.match(summary, /FORMULACIÓN/);
+    assert.match(summary, /Poliol cargado/);
+    assert.match(summary, /tara/);
+    const recordFiles = await fetch(url + '/api/records').then(r => r.json());
+    assert.deepEqual(recordFiles, [finished.finishedAt.slice(0, 7) + '.txt']);
+    const recordResponse = await fetch(url + `/api/records/${recordFiles[0]}`);
+    assert.equal(recordResponse.status, 200);
+    assert.equal(await recordResponse.text(), summary);
+    const csv = await fetch(url + '/api/export.csv').then(r => r.text());
+    assert.match(csv, /poliol_cargado_kg/);
+    assert.match(csv, /tara_kg/);
+    assert.match(csv, /MAT-AGUA/);
+  } finally {
+    if (child) { child.kill(); await once(child, 'exit'); }
     await rm(dir, { recursive: true, force: true });
   }
 });

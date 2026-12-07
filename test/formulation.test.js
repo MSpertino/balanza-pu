@@ -14,12 +14,12 @@ test('polioI manual, validaciones y proporción sin redondear', () => {
   assert.equal(view(s).currentStep.targetKg, 142 * 2.5 / 190);
   assert.equal(s.validations.length, 2);
 });
-test('amarillo y rojo bloquean OK; rojo bloquea tara; límites inclusivos', () => {
+test('amarillo y rojo bloquean OK; la tara no bloquea por rango; límites inclusivos', () => {
   const s = fresh();
   assert.equal(view(s).signal, 'AMARILLO'); assert.throws(() => record(s));
   tare(s);
   weigh(s, 9.9); assert.equal(view(s).signal, 'ROJO');
-  assert.throws(() => record(s)); assert.throws(() => action(s, 'zero'));
+  assert.throws(() => record(s));
   for (const weight of [2.45, 2.55]) { weigh(s, weight); assert.equal(view(s).canRecord, true); }
   weigh(s, 2.449); assert.equal(view(s).signal, 'AMARILLO');
   weigh(s, 2.551); assert.equal(view(s).signal, 'ROJO');

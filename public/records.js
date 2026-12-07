@@ -1,6 +1,36 @@
 const monthSelect = document.querySelector('#record-month');
 const status = document.querySelector('#records-status');
 const content = document.querySelector('#record-content');
+const formulaSelect = document.querySelector('#history-formula');
+const fromInput = document.querySelector('#history-from');
+const toInput = document.querySelector('#history-to');
+const historyStatus = document.querySelector('#history-status');
+const historyRows = document.querySelector('#history-rows');
+const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+const date = value => value ? new Date(value).toLocaleString('es-AR') : '—';
+
+async function loadHistory() {
+  const params = new URLSearchParams();
+  if (formulaSelect.value) params.set('formula', formulaSelect.value);
+  if (fromInput.value) params.set('from', fromInput.value);
+  if (toInput.value) params.set('to', toInput.value);
+  historyStatus.textContent = 'Cargando historial…';
+  try {
+    const response = await fetch(`/api/history?${params}`, { cache: 'no-store' });
+    const history = await response.json();
+    if (!response.ok) throw new Error(history.error || 'No se pudo cargar el historial.');
+    historyRows.innerHTML = history.length ? history.map(item => `<tr><td>${escape(date(item.finishedAt))}</td><td><strong>${escape(item.formulaName)}</strong><small>${escape(item.formulaCode)}</small></td><td>${escape(item.operator)}</td><td>${Number(item.polyolKg).toLocaleString('es-AR', { maximumFractionDigits: 3 })} kg</td><td>${item.materials.map(material => `${escape(material.name)}: ${Number(material.weightKg).toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`).join('<br>')}</td></tr>`).join('') : '<tr><td colspan="5">No hay formulaciones que coincidan con los filtros.</td></tr>';
+    historyStatus.textContent = `${history.length} formulación${history.length === 1 ? '' : 'es'} finalizada${history.length === 1 ? '' : 's'}.`;
+  } catch (error) { historyRows.innerHTML = `<tr><td colspan="5">${escape(error.message)}</td></tr>`; historyStatus.textContent = ''; }
+}
+
+async function loadFormulaFilters() {
+  try {
+    const response = await fetch('/api/formulas', { cache: 'no-store' });
+    const formulas = await response.json();
+    formulaSelect.replaceChildren(new Option('Todas', ''), ...formulas.map(formula => new Option(`${formula.name} (${formula.code})`, formula.code)));
+  } catch { /* El historial igual puede consultarse sin filtro de fórmula. */ }
+}
 
 async function loadRecord(file) {
   if (!file) { content.textContent = 'Seleccioná un mes para ver sus registros.'; return; }
@@ -17,6 +47,10 @@ async function loadRecord(file) {
 }
 
 monthSelect.addEventListener('change', () => loadRecord(monthSelect.value));
+formulaSelect.addEventListener('change', loadHistory);
+fromInput.addEventListener('change', loadHistory);
+toInput.addEventListener('change', loadHistory);
+loadFormulaFilters().then(loadHistory);
 try {
   const response = await fetch('/api/records', { cache: 'no-store' });
   const files = await response.json();

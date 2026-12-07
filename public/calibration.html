@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Balanza | Calibración</title><link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main>
+    <header><div><p class="eyebrow">ADMINISTRACIÓN</p><h1>Calibrar balanza</h1><p class="muted">Proceso protegido y realizado por USB.</p></div><div class="site-actions"><a class="secondary" href="/">Volver a la balanza</a></div></header>
+    <section class="card calibration-card">
+      <p class="calibration-warning"><strong>Antes de empezar:</strong> retir&aacute; todo de la celda y asegur&aacute; que la plataforma est&eacute; quieta. Us&aacute; una masa conocida para calibrar correctamente.</p>
+      <div class="calibration-step"><h2>1. Tara en vacío</h2><p>Dejá la celda sin carga y pulsá el botón para poner el cero del HX711.</p><button id="tare">Tarar en vacío</button></div>
+      <div class="calibration-step"><h2>2. Peso conocido</h2><p>Colocá una masa conocida, ingresá su valor en gramos y guardá la calibración.</p><label for="grams">Peso conocido (gramos)<input id="grams" type="number" min="0.1" step="0.1" placeholder="Ej.: 500"></label><button id="calibrate">Guardar calibración</button></div>
+      <p id="calibration-status" class="calibration-status" role="status"></p>
+    </section>
+  </main>
+  <script type="module" src="/calibration.js"></script>
+</body>
+</html>

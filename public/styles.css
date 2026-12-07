@@ -16,7 +16,25 @@ details { margin-top: 24px; } summary { cursor: pointer; font-weight: 700; }
 .site-actions { display: flex; gap: 10px; }
 .records-card label { display: grid; gap: 8px; max-width: 320px; }
 .records-card select { border: 2px solid #cbd8ce; border-radius: 10px; padding: 12px; font: inherit; }
+.history-filters { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+.setup-grid select { width: 100%; border: 2px solid #cbd8ce; border-radius: 10px; padding: 14px; font: inherit; background: white; }
+.history-filters label { display: grid; gap: 6px; }
+.history-filters input { padding: 10px; }
+.history-table-wrap { overflow-x: auto; }
+.history-table { width: 100%; border-collapse: collapse; }
+.history-table th, .history-table td { padding: 12px 10px; border-bottom: 1px solid #e4ebe6; text-align: left; vertical-align: top; }
+.history-table th { color: #466154; font-size: .85rem; }
+.history-table small { display: block; color: #66756d; margin-top: 4px; }
 .record-content { background: #10251b; color: #e8f3eb; border-radius: 12px; padding: 20px; overflow: auto; min-height: 240px; white-space: pre-wrap; line-height: 1.5; }
+.calibration-card { max-width: 680px; }
+.calibration-card > label, .calibration-step > label { display: grid; gap: 8px; margin-bottom: 18px; max-width: 360px; font-weight: 700; }
+.calibration-card input { margin-top: 0; }
+.calibration-warning { background: #fff4ce; border: 1px solid #d6a800; border-radius: 10px; padding: 13px; }
+.calibration-step { border-top: 1px solid #dbe4dd; padding: 20px 0 4px; }
+.calibration-step h2 { font-size: 1.25rem; }
+.calibration-step p { color: #66756d; }
+.calibration-status { min-height: 1.5em; margin-top: 22px; font-weight: 700; }
+.calibration-status.success { color: #236d48; }
 #gross { font-size: .85rem; color: #a9c4b3; }
 input[type="checkbox"] { width: auto; margin-right: 8px; }
 .top-nav { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }

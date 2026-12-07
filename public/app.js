@@ -88,7 +88,7 @@ async function loadDevices() {
     // Reflejar la lectura física en tiempo real sin modificar todavía la pesada
     // de la formulación. El botón "Leer balanza" sigue siendo el que la toma.
     liveWeightKg = device?.latest?.weightKg != null ? Number(device.latest.weightKg) : null;
-    if (session && device?.deviceId === 'balanza-usb-local' && liveWeightKg != null) {
+    if (!busy && session && device?.deviceId === 'balanza-usb-local' && liveWeightKg != null) {
       try {
         const liveSession = await request(`/api/sessions/${session.id}/live`);
         session = liveSession;
@@ -115,11 +115,12 @@ async function act(action, payload = {}) {
 }
 document.querySelectorAll('[data-polyol]').forEach(button => button.onclick = () => { $('#polyol').value = button.dataset.polyol; });
 $('#start').onclick = () => run(async () => {
-  session = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ productCode: $('#product').value.trim().toUpperCase(), operator: $('#operator').value.trim(), polyolKg: Number($('#polyol').value), polyolValidated: $('#polyol-valid').checked, isocyanateValidated: $('#iso-valid').checked }) });
+  const selectedOperator = $('#operator').value.trim();
+  if (!selectedOperator) throw new Error('Seleccioná o ingresá el operador antes de comenzar.');
+  session = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ productCode: $('#product').value.trim().toUpperCase(), operator: selectedOperator, polyolKg: Number($('#polyol').value), polyolValidated: $('#polyol-valid').checked, isocyanateValidated: $('#iso-valid').checked }) });
   localStorage.setItem('balanza-session', session.id);
 }, '#start-error');
 $('#zero').onclick = () => run(async () => {
-  if (liveWeightKg != null) await act('live-weight');
   await act('zero');
 });
 $('#record').onclick = () => run(async () => {

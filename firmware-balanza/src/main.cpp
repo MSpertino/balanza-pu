@@ -3,13 +3,13 @@
 #include <HX711.h>
 #include <Preferences.h>
 #include <math.h>
+#include <stdio.h>
 
 // Pines confirmados fisicamente segun el diagrama de Lionel.
 constexpr int PIN_DOUT = 22;
 constexpr int PIN_SCK = 23;
 constexpr int PIN_LED_STRIP = 25; // Datos de la tira direccionable.
 constexpr int LED_COUNT = 14;
-constexpr double LED_COUNTS_PER_STEP = 5000.0; // Indicador relativo hasta calibrar en gramos.
 constexpr unsigned long BUTTON_DEBOUNCE_MS = 30;
 bool buttonPressed = false;
 bool buttonCandidate = false;
@@ -25,6 +25,12 @@ size_t sampleCount = 0, sampleIndex = 0;
 long zeroOffset = 0;
 float countsPerGram = 0;
 bool tared = false;
+bool ledProfileActive = false;
+float ledMinimumGrams = 0;
+float ledTargetGrams = 0;
+float ledMaximumGrams = 0;
+int ledLit = 0;
+double ledDisplayGrams = 0;
 double smoothedRaw = 0;
 bool smoothedRawReady = false;
 enum class Operation { None, Tare, Calibrate };
@@ -91,18 +97,28 @@ long filteredRaw() {
 
 void showRelativeLoad(long raw) {
   ledStrip.clear();
-  if (!tared) {
+  ledLit = 0;
+  ledDisplayGrams = 0;
+  if (!tared || !ledProfileActive || !isfinite(countsPerGram) || fabsf(countsPerGram) <= 0.000001f) {
     ledStrip.show();
     return;
   }
 
-  double delta = fabs(static_cast<double>(raw) - zeroOffset);
-  int lit = static_cast<int>(delta / LED_COUNTS_PER_STEP);
-  if (delta > 500.0 && lit < 1) lit = 1;
+  double grams = (static_cast<double>(raw) - zeroOffset) / countsPerGram;
+  if (!isfinite(grams)) grams = 0;
+  grams = max(0.0, grams);
+  ledDisplayGrams = grams;
+  double visualMaximum = max(static_cast<double>(ledMaximumGrams), static_cast<double>(ledTargetGrams) * 2.0);
+  int lit = visualMaximum > 0 ? static_cast<int>(lround((grams / visualMaximum) * LED_COUNT)) : 0;
   lit = constrain(lit, 0, LED_COUNT);
+  ledLit = lit;
 
+  uint32_t color = grams < ledMinimumGrams
+    ? ledStrip.Color(255, 100, 0)
+    : grams <= ledMaximumGrams
+      ? ledStrip.Color(0, 255, 0)
+      : ledStrip.Color(255, 0, 0);
   for (int i = 0; i < lit; ++i) {
-    uint32_t color = i < LED_COUNT - 3 ? ledStrip.Color(0, 40, 0) : ledStrip.Color(40, 20, 0);
     ledStrip.setPixelColor(i, color);
   }
   ledStrip.show();
@@ -121,6 +137,23 @@ void startOperation(Operation next) {
 void handleCommand(String input) {
   input.trim();
   if (!input.length()) return;
+  if (input.startsWith("L ") || input.startsWith("l ")) {
+    float minimum = 0, target = 0, maximum = 0;
+    int parsed = sscanf(input.c_str() + 2, "%f %f %f", &minimum, &target, &maximum);
+    if (parsed == 3 && isfinite(minimum) && isfinite(target) && isfinite(maximum) && minimum >= 0 && target > 0 && maximum >= target) {
+      ledMinimumGrams = minimum;
+      ledTargetGrams = target;
+      ledMaximumGrams = maximum;
+      ledProfileActive = true;
+      event("led_profile_set");
+    } else {
+      ledProfileActive = false;
+      ledStrip.clear();
+      ledStrip.show();
+      event("led_profile_cleared");
+    }
+    return;
+  }
   if (operation != Operation::None) { event("busy"); return; }
   if (input == "T" || input == "t") {
     startOperation(Operation::Tare);
@@ -140,6 +173,8 @@ void handleCommand(String input) {
 
 void setup() {
   Serial.begin(115200);
+  pinMode(PIN_LED_STRIP, OUTPUT);
+  digitalWrite(PIN_LED_STRIP, LOW);
   ledStrip.begin();
   ledStrip.clear();
   ledStrip.show();
@@ -148,8 +183,6 @@ void setup() {
   delay(1000);
   ledStrip.clear();
   ledStrip.show();
-  pinMode(PIN_LED_STRIP, OUTPUT);
-  digitalWrite(PIN_LED_STRIP, LOW);
   pinMode(PIN_SCK, OUTPUT);
   digitalWrite(PIN_SCK, LOW);
   pinMode(PIN_DOUT, INPUT_PULLUP);
@@ -249,8 +282,8 @@ void loop() {
       Serial.printf("{\"hx711_ready\":true,\"dout_before_read\":\"%s\",\"dout_after_read\":\"%s\",\"raw_hex\":\"0x%06lX\",\"g\":", doutLevel == LOW ? "LOW" : "HIGH", doutAfterRead == LOW ? "LOW" : "HIGH", static_cast<unsigned long>(rawBits));
       if (valid) Serial.print((static_cast<double>(displayRaw) - zeroOffset) / countsPerGram, 2);
       else Serial.print("null");
-      Serial.printf(",\"raw\":%ld,\"filtered_raw\":%ld,\"display_raw\":%ld,\"stable\":%s,\"btn\":%s,\"calibrated\":%s,\"tared\":%s}\n",
-                    raw, filtered, displayRaw, stable ? "true" : "false", buttonPressed ? "true" : "false", calibrated ? "true" : "false", tared ? "true" : "false");
+      Serial.printf(",\"raw\":%ld,\"filtered_raw\":%ld,\"display_raw\":%ld,\"stable\":%s,\"btn\":%s,\"calibrated\":%s,\"tared\":%s,\"led_profile\":%s,\"led_lit\":%d,\"led_grams\":%.2f}\n",
+                    raw, filtered, displayRaw, stable ? "true" : "false", buttonPressed ? "true" : "false", calibrated ? "true" : "false", tared ? "true" : "false", ledProfileActive ? "true" : "false", ledLit, ledDisplayGrams);
     }
   } else if (now - lastSample >= 2000 && now - lastReport >= 1000) {
     lastReport = now;

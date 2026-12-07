@@ -37,8 +37,14 @@ const localSerialPath = process.env.SERIAL_PORT || 'COM6';
 const localDeviceId = 'balanza-usb-local';
 const localDeviceToken = 'local-usb-token';
 const allowSimulation = process.env.ALLOW_SIMULATION === '1';
+function usableHardwareWeightKg(value) {
+  const weightKg = Number(value);
+  return Number.isFinite(weightKg) ? Math.max(0, weightKg) : null;
+}
 let localSerialPort;
 let serialReconnectTimer;
+let ledProfileCommand = null;
+let calibrationInProgress = false;
 
 function ensureLocalDevice() {
   let device = deviceState.devices.find(item => item.deviceId === localDeviceId);
@@ -54,9 +60,16 @@ function ingestSerialLine(line) {
   if (!text.startsWith('{')) return;
   try {
     const input = JSON.parse(text);
-    if (input.event) console.log(`USB EVENT <- ${input.event}`);
     const device = ensureLocalDevice();
     const now = new Date().toISOString();
+    if (input.event) {
+      device.eventSequence = (device.eventSequence || 0) + 1;
+      device.lastEvent = input.event;
+      device.lastEventAt = now;
+      device.lastEventSequence = device.eventSequence;
+      device.eventHistory = [...(device.eventHistory || []), { event: input.event, at: now, sequence: device.eventSequence }].slice(-50);
+      console.log(`USB EVENT <- ${input.event}`);
+    }
     const grams = input.g !== null && input.g !== undefined && Number.isFinite(Number(input.g)) ? Number(input.g) : null;
     device.lastSeenAt = now;
     device.latest = {
@@ -66,6 +79,9 @@ function ingestSerialLine(line) {
       tared: Boolean(input.tared),
       button: Boolean(input.btn),
       raw: input.raw ?? null,
+      ledProfile: Boolean(input.led_profile),
+      ledLit: Number.isFinite(Number(input.led_lit)) ? Number(input.led_lit) : null,
+      ledGrams: Number.isFinite(Number(input.led_grams)) ? Number(input.led_grams) : null,
       uptimeMs: null,
       receivedAt: now,
       source: 'USB'
@@ -95,8 +111,66 @@ function startLocalSerial() {
     }
     else {
       console.log(`Balanza USB local conectada en ${localSerialPath}`);
+      ledProfileCommand = null;
+      sendLedProfile();
       // No tocar DTR/RTS: en algunas placas CP210x eso fuerza DOWNLOAD_BOOT.
     }
+  });
+}
+function sendHardwareTare() {
+  return new Promise((resolve, reject) => {
+    if (!localSerialPort?.isOpen) return reject(new Error('La balanza USB no está conectada.'));
+    localSerialPort.write('T\n', error => error ? reject(error) : resolve());
+  });
+}
+function sendSerialCommand(command) {
+  return new Promise((resolve, reject) => {
+    if (!localSerialPort?.isOpen) return reject(new Error('La balanza USB no está conectada.'));
+    localSerialPort.write(`${command}\n`, error => error ? reject(error) : resolve());
+  });
+}
+function sendLedProfile(minKg = null, targetKg = null, maxKg = null, force = false) {
+  const command = minKg == null || targetKg == null || maxKg == null
+    ? 'L 0 0 0'
+    : `L ${(Number(minKg) * 1000).toFixed(3)} ${(Number(targetKg) * 1000).toFixed(3)} ${(Number(maxKg) * 1000).toFixed(3)}`;
+  if (calibrationInProgress || (!force && command === ledProfileCommand) || !localSerialPort?.isOpen) return;
+  console.log(`LED PROFILE -> ${command}`);
+  localSerialPort.write(`${command}\n`, error => {
+    if (error) console.error(`No se pudo actualizar la tira LED: ${error.message}`);
+    else ledProfileCommand = command;
+  });
+}
+function syncLedProfile(sessionView, force = false) {
+  sendLedProfile(sessionView?.currentStep ? sessionView.minKg : null, sessionView?.currentStep?.targetKg, sessionView?.currentStep ? sessionView.maxKg : null, force);
+}
+function waitForSerialEvent(eventNames, after, timeoutMs = 7000) {
+  return new Promise(resolve => {
+    const expected = new Set(Array.isArray(eventNames) ? eventNames : [eventNames]);
+    const startedAt = Date.parse(typeof after === 'string' ? after : after.at);
+    const startedSequence = typeof after === 'string' ? 0 : after.sequence || 0;
+    const check = () => {
+      const device = deviceState.devices.find(item => item.deviceId === localDeviceId);
+      const eventAt = device?.lastEventAt ? Date.parse(device.lastEventAt) : 0;
+      const recentEvent = (device?.eventHistory || []).find(item => expected.has(item.event) && (item.sequence > startedSequence || Date.parse(item.at) > startedAt));
+      if (recentEvent) return resolve(recentEvent.event);
+      if (expected.has(device?.lastEvent) && (device.lastEventSequence > startedSequence || eventAt > startedAt)) return resolve(device.lastEvent);
+      if (Date.now() - startedAt >= timeoutMs) return resolve(false);
+      setTimeout(check, 100);
+    };
+    check();
+  });
+}
+function waitForHardwareTare(after, timeoutMs = 6000) {
+  return new Promise(resolve => {
+    const startedAt = Date.parse(after);
+    const check = () => {
+      const device = deviceState.devices.find(item => item.deviceId === localDeviceId);
+      const receivedAt = device?.latest?.receivedAt ? Date.parse(device.latest.receivedAt) : 0;
+      if (device?.latest?.tared && device.latest.weightKg != null && receivedAt > startedAt) return resolve(device);
+      if (Date.now() - startedAt >= timeoutMs) return resolve(null);
+      setTimeout(check, 100);
+    };
+    check();
   });
 }
 async function persist(next) {
@@ -224,8 +298,79 @@ async function api(req, res, pathname) {
     await persistDevices(deviceState);
     return json(res, 200, { accepted: true, serverTime: device.lastSeenAt });
   }
+  if (req.method === 'POST' && pathname === '/api/calibration/tare') {
+    const requestedAt = new Date().toISOString();
+    const eventSequence = ensureLocalDevice().eventSequence || 0;
+    calibrationInProgress = true;
+    try {
+      await sendSerialCommand('T');
+      if (!await waitForSerialEvent('tare_done', { at: requestedAt, sequence: eventSequence })) return json(res, 409, { error: 'La balanza no confirmó la tara.' });
+      return json(res, 200, { ok: true, message: 'Tara completada.' });
+    } catch (error) { return json(res, 409, { error: error.message }); }
+    finally { calibrationInProgress = false; }
+  }
+  if (req.method === 'POST' && pathname === '/api/calibration/calibrate') {
+    const input = await body(req);
+    const grams = Number(input.grams);
+    if (!Number.isFinite(grams) || grams <= 0 || grams > 1000000) return json(res, 400, { error: 'Ingresá un peso conocido válido en gramos.' });
+    const requestedAt = new Date().toISOString();
+    const eventSequence = ensureLocalDevice().eventSequence || 0;
+    calibrationInProgress = true;
+    try {
+      await sendSerialCommand(`C ${grams}`);
+      let event = await waitForSerialEvent(['calibration_saved', 'calibration_active_but_not_saved', 'calibration_failed_no_signal', 'tare_required', 'busy', 'operation_timeout', 'invalid_reference_grams'], { at: requestedAt, sequence: eventSequence }, 12000);
+      // Recuperación ante una confirmación que llegó mientras se actualizaba
+      // la telemetría: si el ESP32 informa calibration_saved y ya publicó una
+      // lectura calibrada posterior al comando, el resultado es exitoso.
+      if (!event) {
+        const device = ensureLocalDevice();
+        if (device.lastEvent === 'calibration_saved' && device.latest?.calibrated) event = 'calibration_saved';
+      }
+      if (event === 'calibration_saved') return json(res, 200, { ok: true, message: 'Calibración guardada.' });
+      const messages = {
+        calibration_active_but_not_saved: 'La calibración se aplicó, pero no se pudo guardar en la memoria del ESP32.',
+        calibration_failed_no_signal: 'No se detectó diferencia de peso. Verificá que la masa esté colocada después de tarar.',
+        tare_required: 'Primero hay que tarar la celda vacía.',
+        busy: 'La balanza todavía estaba procesando una operación anterior. Esperá unos segundos y reintentá.',
+        operation_timeout: 'La balanza tardó demasiado. Verificá que el peso esté quieto.',
+        invalid_reference_grams: 'El peso conocido ingresado no es válido.'
+      };
+      return json(res, 409, { error: messages[event] || 'La balanza no confirmó la calibración. Revisá la conexión USB y reintentá.' });
+    } catch (error) { return json(res, 409, { error: error.message }); }
+    finally { calibrationInProgress = false; }
+  }
   if (req.method === 'GET' && pathname === '/api/products') return json(res, 200, products);
   if (req.method === 'GET' && pathname === '/api/formulas') return json(res, 200, products);
+  if (req.method === 'GET' && pathname === '/api/history') {
+    const query = new URL(req.url, 'http://127.0.0.1').searchParams;
+    const formula = String(query.get('formula') || '').trim().toUpperCase();
+    const from = String(query.get('from') || '').trim();
+    const to = String(query.get('to') || '').trim();
+    const validDate = value => !value || /^\d{4}-\d{2}-\d{2}$/.test(value);
+    if (!validDate(from) || !validDate(to)) return json(res, 400, { error: 'Las fechas deben tener formato AAAA-MM-DD.' });
+    const history = state.sessions
+      .filter(session => session.status === 'FINALIZADA' && session.finishedAt)
+      .filter(session => !formula || session.productCode === formula || session.productName.toUpperCase().includes(formula))
+      .filter(session => !from || session.finishedAt.slice(0, 10) >= from)
+      .filter(session => !to || session.finishedAt.slice(0, 10) <= to)
+      .sort((a, b) => Date.parse(b.finishedAt) - Date.parse(a.finishedAt))
+      .map(session => ({
+        id: session.id,
+        formulaCode: session.productCode,
+        formulaName: session.productName,
+        operator: session.operator,
+        startedAt: session.startedAt,
+        finishedAt: session.finishedAt,
+        polyolKg: session.polyolKg,
+        materials: session.entries.filter(entry => !entry.voidedAt).map(entry => ({
+          name: entry.name,
+          weightKg: entry.weightKg,
+          targetKg: entry.targetKg,
+          tareKg: entry.tareBeforeKg
+        }))
+      }));
+    return json(res, 200, history);
+  }
   if (req.method === 'GET' && pathname === '/api/records') {
     let files = [];
     try { files = await readdir(recordsDir); } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -260,7 +405,9 @@ async function api(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/sessions') {
     const session = createSession(await body(req), state.nextId);
     await persist({ ...state, nextId: state.nextId + 1, sessions: [...state.sessions, session] });
-    return json(res, 201, view(session));
+    const sessionView = view(session);
+    syncLedProfile(sessionView, true);
+    return json(res, 201, sessionView);
   }
   const liveMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/live-weight$/);
   if (req.method === 'POST' && liveMatch) {
@@ -270,12 +417,16 @@ async function api(req, res, pathname) {
     const device = deviceState.devices.find(item => item.deviceId === localDeviceId && recent(item)) || deviceState.devices.find(recent);
     if (!device) return json(res, 409, { error: 'No hay una lectura reciente de la balanza.' });
     const session = structuredClone(state.sessions[index]);
-    action(session, 'simulate', { weightKg: device.latest.weightKg });
+    const weightKg = usableHardwareWeightKg(device.latest.weightKg);
+    if (weightKg == null) return json(res, 409, { error: 'La balanza todavía no entregó un peso válido.' });
+    action(session, 'simulate', { weightKg });
     session.scaleStable = Boolean(device.latest.stable);
     session.scaleReceivedAt = device.latest.receivedAt;
     session.scaleSource = 'USB';
     const next = structuredClone(state); next.sessions[index] = session; await persist(next);
-    return json(res, 200, view(session));
+    const sessionView = view(session);
+    syncLedProfile(sessionView);
+    return json(res, 200, sessionView);
   }
   const liveViewMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/live$/);
   if (req.method === 'GET' && liveViewMatch) {
@@ -285,29 +436,70 @@ async function api(req, res, pathname) {
     const device = deviceState.devices.find(item => item.deviceId === localDeviceId && recent(item)) || deviceState.devices.find(recent);
     if (!device) return json(res, 409, { error: 'No hay una lectura reciente de la balanza.' });
     const session = structuredClone(state.sessions[index]);
-    session.simulatedWeightKg = Number(device.latest.weightKg);
+    const weightKg = usableHardwareWeightKg(device.latest.weightKg);
+    if (weightKg == null) return json(res, 409, { error: 'La balanza todavía no entregó un peso válido.' });
+    session.simulatedWeightKg = weightKg;
     session.scaleStable = Boolean(device.latest.stable);
     session.scaleReceivedAt = device.latest.receivedAt;
     session.scaleSource = 'USB';
-    return json(res, 200, view(session));
+    const sessionView = view(session);
+    syncLedProfile(sessionView);
+    return json(res, 200, sessionView);
   }
   const match = pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(simulate|zero|record|reset|finish))?$/);
   if (match) {
     const index = state.sessions.findIndex(s => s.id === match[1]);
     if (index < 0) return json(res, 404, { error: 'Formulación inexistente.' });
-    if (req.method === 'GET' && !match[2]) return json(res, 200, view(state.sessions[index]));
+    if (req.method === 'GET' && !match[2]) {
+      const sessionView = view(state.sessions[index]);
+      syncLedProfile(sessionView, true);
+      return json(res, 200, sessionView);
+    }
     if (req.method === 'POST' && match[2]) {
       if (match[2] === 'simulate' && !allowSimulation) return json(res, 403, { error: 'La simulación está deshabilitada. Usá la balanza USB real.' });
       if (match[2] === 'record' && !allowSimulation && state.sessions[index].scaleSource !== 'USB') {
         return json(res, 409, { error: 'No se puede registrar: la lectura no proviene de la balanza USB.' });
       }
       const session = structuredClone(state.sessions[index]);
+      if (match[2] === 'zero' && !allowSimulation) {
+        const requestedAt = new Date().toISOString();
+        const eventSequence = ensureLocalDevice().eventSequence || 0;
+        try {
+          await sendHardwareTare();
+          // El evento tare_done es la confirmación de la operación en el
+          // firmware. No exigir además que la siguiente telemetría ya traiga
+          // tared=true, porque puede llegar unos milisegundos después.
+          if (!await waitForSerialEvent('tare_done', { at: requestedAt, sequence: eventSequence })) {
+            return json(res, 409, { error: 'La balanza no confirmó la tara. Revisá que el HX711 esté respondiendo.' });
+          }
+          // La línea del evento tare_done no incluye peso (g=null). Esperar
+          // la siguiente telemetría evita confundir ese evento con una
+          // lectura inválida y conserva la confirmación de la tara.
+          const device = await waitForHardwareTare(requestedAt, 2000);
+          if (!device) {
+            return json(res, 409, { error: 'La tara fue confirmada, pero todavía no llegó una lectura de la balanza.' });
+          }
+          const weightKg = usableHardwareWeightKg(device.latest.weightKg);
+          if (weightKg == null) return json(res, 409, { error: 'La balanza todavía no entregó un peso válido.' });
+          action(session, 'simulate', { weightKg });
+          session.scaleStable = Boolean(device.latest.stable);
+          // La confirmación tare_done acaba de llegar; la muestra usada para
+          // guardar el offset corresponde a esta operación aunque su sello
+          // de telemetría haya sido emitido unos instantes antes.
+          session.scaleReceivedAt = new Date().toISOString();
+          session.scaleSource = 'USB';
+        } catch (error) {
+          return json(res, 409, { error: error.message || 'No se pudo enviar la tara a la balanza USB.' });
+        }
+      }
       action(session, match[2], await body(req));
       const next = structuredClone(state);
       next.sessions[index] = session;
       await persist(next);
       if (match[2] === 'finish') await appendCompletionRecord(session);
-      return json(res, 200, view(session));
+      const sessionView = view(session);
+      syncLedProfile(sessionView);
+      return json(res, 200, sessionView);
     }
   }
   if (req.method === 'GET' && pathname === '/api/export.csv') {

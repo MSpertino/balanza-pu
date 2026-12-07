@@ -37,6 +37,16 @@ export function view(s) {
   const scaleRecent = scaleSource !== 'USB' || scaleAgeMs <= 2000;
   let signal = 'COMPLETO', message = 'Todos los materiales están registrados.';
   let minKg = null, maxKg = null;
+  if (currentStep) {
+    minKg = currentStep.targetKg * (1 - currentStep.tolerancePct / 100);
+    maxKg = currentStep.targetKg * (1 + currentStep.tolerancePct / 100);
+  }
+  // La pantalla muestra los kilos con tres decimales. La validación usa ese
+  // mismo valor visible para no rechazar, por ejemplo, 0,093 kg cuando el
+  // mínimo real es 0,0931 kg y en pantalla se ve como 0,093 kg.
+  const displayedWeightKg = Math.round((currentWeightKg + Number.EPSILON) * 1000) / 1000;
+  const displayedMinKg = minKg == null ? null : Math.round((minKg + Number.EPSILON) * 1000) / 1000;
+  const displayedMaxKg = maxKg == null ? null : Math.round((maxKg + Number.EPSILON) * 1000) / 1000;
   const negativeReading = scaleSource === 'USB' && rawNetWeightKg < -0.0005;
   if (currentStep && negativeReading) {
     signal = 'AMARILLO';
@@ -45,21 +55,19 @@ export function view(s) {
     signal = 'AMARILLO';
     message = 'Retirá el recipiente anterior, colocá el siguiente recipiente vacío y pulsá Tarar recipiente.';
   } else if (currentStep) {
-    minKg = currentStep.targetKg * (1 - currentStep.tolerancePct / 100);
-    maxKg = currentStep.targetKg * (1 + currentStep.tolerancePct / 100);
     const epsilon = Number.EPSILON * Math.max(1, Math.abs(s.simulatedWeightKg), Math.abs(maxKg)) * 8;
-    signal = currentWeightKg > maxKg + epsilon ? 'ROJO' : currentWeightKg < minKg - epsilon || currentWeightKg <= 0 ? 'AMARILLO' : 'VERDE';
+    signal = displayedWeightKg > displayedMaxKg + epsilon ? 'ROJO' : displayedWeightKg < displayedMinKg - epsilon || displayedWeightKg <= 0 ? 'AMARILLO' : 'VERDE';
     message = signal === 'ROJO' ? 'Exceso de peso. Retirá material o reiniciá este aditivo.' : signal === 'AMARILLO' ? 'Falta material para alcanzar la tolerancia.' : 'Peso dentro de tolerancia. Podés confirmar.';
   }
   if (currentStep && !s.needsTare && signal === 'VERDE' && (!scaleStable || !scaleRecent)) {
     signal = 'AMARILLO';
     message = !scaleStable ? 'Esperando una lectura estable. No retires el material.' : 'Lectura vieja. Esperando datos actuales de la balanza.';
   }
-  return { ...s, currentWeightKg, rawNetWeightKg, negativeReading, steps, currentStep, minKg, maxKg, signal, message,
+  return { ...s, currentWeightKg, displayedWeightKg, rawNetWeightKg, negativeReading, steps, currentStep, minKg, maxKg, signal, message,
     scaleStable, scaleRecent, scaleAgeMs,
     canRecord: s.status === 'INICIADA' && !!currentStep && !s.needsTare && !negativeReading && signal === 'VERDE' && scaleStable && scaleRecent,
     canFinish: s.status === 'INICIADA' && !currentStep, canReset: s.status === 'INICIADA',
-    canZero: s.status === 'INICIADA' && !!currentStep && signal !== 'ROJO' };
+    canZero: s.status === 'INICIADA' && !!currentStep };
 }
 export function action(s, type, input = {}) {
   check(s.status === 'INICIADA', 'La formulación ya está finalizada.');
@@ -69,8 +77,7 @@ export function action(s, type, input = {}) {
     s.simulatedWeightKg = input.weightKg;
     s.scaleStable = true; s.scaleReceivedAt = at; s.scaleSource = 'SIMULATED';
   } else if (type === 'zero') {
-    check(before.canZero, 'Tara bloqueada. En rojo debés retirar el exceso; para corregir usá reiniciar aditivo.');
-    check(before.scaleStable && before.scaleRecent, 'Esperá una lectura estable y reciente antes de tarar.');
+    check(before.canZero, 'No hay un material pendiente para tarar.');
     const tareKg = s.simulatedWeightKg;
     s.zeroOffsetKg = tareKg;
     s.needsTare = false;

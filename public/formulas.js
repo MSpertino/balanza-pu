@@ -21,7 +21,7 @@ function readMaterials() {
 function renderFormulaDetail(formula) {
   const detail = $('#formula-detail');
   if (!formula) { detail.innerHTML = '<p class="muted">No hay fórmulas guardadas.</p>'; return; }
-  detail.innerHTML = `<div class="formula-detail-head"><div><strong>${escape(formula.code)} · ${escape(formula.name)}</strong><p class="muted">Poliol de referencia: ${formula.referencePolyolKg} kg · ${formula.formula.length} material${formula.formula.length === 1 ? '' : 'es'}</p></div><div class="formula-actions"><button type="button" class="secondary edit-formula">Editar</button><button type="button" class="secondary delete-formula">Eliminar</button></div></div><div>${formula.formula.map((item, index) => `<span class="formula-tag">${index + 1}. ${escape(item.name)} · ${item.referenceKg} kg · ±${item.tolerancePct}%</span>`).join('')}</div>`;
+  detail.innerHTML = `<div class="formula-detail-head"><div><strong>${escape(formula.code)} · ${escape(formula.name)}</strong><p class="muted">Poliol de referencia: ${formula.referencePolyolKg} kg · Isocianato de referencia: ${formula.referenceIsocyanateKg ?? 'sin configurar'} kg · ${formula.formula.length} material${formula.formula.length === 1 ? '' : 'es'}</p></div><div class="formula-actions"><button type="button" class="secondary edit-formula">Editar</button><button type="button" class="secondary delete-formula">Eliminar</button></div></div><div>${formula.formula.map((item, index) => `<span class="formula-tag">${index + 1}. ${escape(item.name)} · ${item.referenceKg} kg · ±${item.tolerancePct}%</span>`).join('')}</div>`;
   detail.querySelector('.edit-formula').onclick = () => editFormula(formula);
   detail.querySelector('.delete-formula').onclick = () => deleteFormula(formula.code);
 }
@@ -47,18 +47,18 @@ function askDelete(code) {
   });
 }
 function editFormula(formula) {
-  editingCode = formula.code; $('#code').value = formula.code; $('#code').disabled = true; $('#name').value = formula.name; $('#reference-polyol').value = formula.referencePolyolKg; $('#materials').replaceChildren(); formula.formula.forEach(addMaterial); $('#cancel-edit').classList.remove('hidden'); window.scrollTo({ top: 0, behavior: 'smooth' });
+  editingCode = formula.code; $('#code').value = formula.code; $('#code').disabled = true; $('#name').value = formula.name; $('#reference-polyol').value = formula.referencePolyolKg; $('#reference-isocyanate').value = formula.referenceIsocyanateKg ?? ''; $('#materials').replaceChildren(); formula.formula.forEach(addMaterial); $('#cancel-edit').classList.remove('hidden'); window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 async function deleteFormula(code) {
   if (!await askDelete(code)) return;
   try { await request(`/api/formulas/${encodeURIComponent(code)}`, { method: 'DELETE' }); await load(); }
   catch (error) { $('#formula-error').textContent = error.message; }
 }
-function resetForm() { editingCode = null; $('#formula-form').reset(); $('#code').disabled = false; $('#reference-polyol').value = 190; $('#materials').replaceChildren(); addMaterial(); $('#cancel-edit').classList.add('hidden'); }
+function resetForm() { editingCode = null; $('#formula-form').reset(); $('#code').disabled = false; $('#reference-polyol').value = 190; $('#reference-isocyanate').value = ''; $('#materials').replaceChildren(); addMaterial(); $('#cancel-edit').classList.add('hidden'); }
 $('#cancel-edit').onclick = resetForm;
 $('#formula-form').onsubmit = async event => {
   event.preventDefault(); $('#formula-error').textContent = '';
-  try { await request('/api/formulas', { method: 'POST', body: JSON.stringify({ code: $('#code').value, name: $('#name').value, referencePolyolKg: Number($('#reference-polyol').value), formula: readMaterials() }) }); resetForm(); await load(); }
+  try { await request('/api/formulas', { method: 'POST', body: JSON.stringify({ code: $('#code').value, name: $('#name').value, referencePolyolKg: Number($('#reference-polyol').value), referenceIsocyanateKg: Number($('#reference-isocyanate').value), formula: readMaterials() }) }); resetForm(); await load(); }
   catch (error) { $('#formula-error').textContent = error.message; }
 };
 addMaterial(); load().catch(error => { $('#formula-error').textContent = error.message; });

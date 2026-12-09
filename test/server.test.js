@@ -24,7 +24,7 @@ test('API bloquea exceso, conserva datos al reiniciar y serializa creaciones', a
   try {
     let url = await start();
     const post = (path, data) => fetch(url + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
-    const input = { productCode: 'SAP-001', polyolKg: 190, polyolValidated: true, isocyanateValidated: true };
+    const input = { productCode: 'SAP-001', polyolKg: 190, isocyanateKg: 190 };
     const sessions = await Promise.all([post('/api/sessions', input), post('/api/sessions', input)]).then(rs => Promise.all(rs.map(r => r.json())));
     assert.notEqual(sessions[0].id, sessions[1].id);
     const path = '/api/sessions/' + sessions[0].id;
@@ -39,7 +39,7 @@ test('API bloquea exceso, conserva datos al reiniciar y serializa creaciones', a
     await stop(); url = await start();
     const recovered = await fetch(url + path).then(r => r.json());
     assert.equal(recovered.entries[0].weightKg, 2.5); assert.equal(recovered.currentWeightKg, 0);
-    assert.equal(recovered.validations.length, 2);
+    assert.equal(recovered.validations.length, 0);
     const csv = await fetch(url + '/api/export.csv').then(r => r.text()); assert.ok(csv.includes('MAT-AGUA'));
     const registration = await post('/api/devices/register', { deviceId: 'balanza-test', token: 'test-device-token', firmware: 'test' });
     assert.equal(registration.status, 201);
@@ -71,7 +71,7 @@ test('bloquea la simulación por defecto', async () => {
       child.once('error', e => { clearTimeout(timer); reject(e); });
       child.once('exit', code => { clearTimeout(timer); reject(new Error(`Servidor terminó ${code}: ${errors}`)); });
     });
-    const input = { productCode: 'SAP-001', polyolKg: 190, polyolValidated: true, isocyanateValidated: true };
+    const input = { productCode: 'SAP-001', polyolKg: 190, isocyanateKg: 190 };
     const session = await fetch(url + '/api/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }).then(r => r.json());
     const response = await fetch(url + `/api/sessions/${session.id}/simulate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ weightKg: 2.5 }) });
     assert.equal(response.status, 403);
@@ -95,7 +95,7 @@ test('guarda resumen mensual y amplía el CSV al finalizar', async () => {
       child.once('exit', code => { clearTimeout(timer); reject(new Error(`Servidor terminó ${code}: ${errors}`)); });
     });
     const post = (path, data) => fetch(url + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
-    const created = await post('/api/sessions', { productCode: 'SAP-001', polyolKg: 190, polyolValidated: true, isocyanateValidated: true }).then(r => r.json());
+    const created = await post('/api/sessions', { productCode: 'SAP-001', polyolKg: 190, isocyanateKg: 190 }).then(r => r.json());
     const path = `/api/sessions/${created.id}`;
     await post(path + '/zero', {});
     await post(path + '/simulate', { weightKg: 2.5 });
@@ -108,7 +108,7 @@ test('guarda resumen mensual y amplía el CSV al finalizar', async () => {
     const summary = await readFile(monthFile, 'utf8');
     assert.match(summary, /FORMULACIÓN/);
     assert.match(summary, /Poliol cargado/);
-    assert.match(summary, /tara/);
+    assert.match(summary, /Tara/);
     const recordFiles = await fetch(url + '/api/records').then(r => r.json());
     assert.deepEqual(recordFiles, [finished.finishedAt.slice(0, 7) + '.txt']);
     const recordResponse = await fetch(url + `/api/records/${recordFiles[0]}`);

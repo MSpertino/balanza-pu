@@ -18,6 +18,7 @@
             <label>Código SAP<input id="code" required placeholder="SAP-003" maxlength="32"></label>
             <label>Nombre de fórmula<input id="name" required placeholder="PU línea 1"></label>
             <label>Poliol de referencia (kg)<input id="reference-polyol" type="number" min="0.001" step="any" value="190" required></label>
+            <label>Isocianato de referencia (kg)<input id="reference-isocyanate" type="number" min="0.001" step="any" required><small class="field-hint">Cantidad asociada a la referencia de poliol.</small></label>
           </div>
           <div class="formula-materials-head"><h3>Materiales</h3><button type="button" class="secondary" id="add-material">+ Agregar material</button></div>
           <div id="materials" class="materials"></div>

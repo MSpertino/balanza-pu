@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSession, view, action } from '../src/formulation.js';
-const input = { productCode: 'SAP-001', polyolKg: 190, polyolValidated: true, isocyanateValidated: true };
+const input = { productCode: 'SAP-001', polyolKg: 190, isocyanateKg: 190 };
 const fresh = () => createSession(input, 1);
 const weigh = (s, weightKg) => action(s, 'simulate', { weightKg });
 const tare = s => action(s, 'zero');
@@ -9,10 +9,12 @@ const record = s => action(s, 'record', { expectedMaterial: view(s).currentStep?
 
 test('polioI manual, validaciones y proporción sin redondear', () => {
   assert.throws(() => createSession({ ...input, polyolKg: 0 }, 1));
-  assert.throws(() => createSession({ ...input, isocyanateValidated: false }, 1));
+  assert.throws(() => createSession({ ...input, isocyanateKg: 0 }, 1));
   const s = createSession({ ...input, polyolKg: 142 }, 1);
   assert.equal(view(s).currentStep.targetKg, 142 * 2.5 / 190);
-  assert.equal(s.validations.length, 2);
+  assert.equal(s.isocyanateSuggestedKg, 142 / 190 * 190);
+  assert.equal(s.isocyanateDifferenceKg, 48);
+  assert.equal(s.validations.length, 0);
 });
 test('amarillo y rojo bloquean OK; la tara no bloquea por rango; límites inclusivos', () => {
   const s = fresh();

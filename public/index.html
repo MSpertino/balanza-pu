@@ -6,7 +6,7 @@
 </head>
 <body>
   <main>
-    <header><div><p class="eyebrow">PLANTA · TRAZABILIDAD</p><h1>Balanza de formulación</h1><p id="device-status" class="device-status offline">Balanza: buscando dispositivo…</p></div><div class="site-actions"><a class="secondary" href="/calibration.html">Calibrar balanza</a><a class="secondary" href="/records.html">Ver registros</a><a class="secondary" href="/api/export.csv" download="pesadas.csv">Descargar CSV</a></div></header>
+    <header><div><p class="eyebrow">PLANTA · TRAZABILIDAD</p><h1>Balanza de formulación</h1><p id="device-status" class="device-status offline">Balanza: buscando dispositivo…</p></div><div class="site-actions"><a class="secondary" href="/calibration.html">Calibrar balanza</a><a class="secondary" href="/records.html">Ver registros</a></div></header>
     <section class="card start-card" id="start-card">
       <div class="start-title"><div><h2>Elegí la fórmula</h2></div><a class="secondary" href="/formulas.html">Configurar fórmulas</a></div>
       <div id="products" class="formula-choices"></div>
@@ -15,7 +15,7 @@
         <div class="setup-grid">
           <label for="operator">Operador<select id="operator"><option value="">Seleccioná un operador</option><option value="Luciano">Luciano</option></select></label>
           <label for="polyol">Poliol cargado (kg)<input id="polyol" type="number" min="0.001" max="1000000" step="any" value="190"><span class="chips compact-chips"><button class="chip" data-polyol="190">190 kg</button><button class="chip" data-polyol="95">95 kg</button><button class="chip" data-polyol="47.5">47,5 kg</button></span></label>
-          <div class="checks"><span class="field-label">Controles previos</span><label><input type="checkbox" id="polyol-valid"> Poliol cargado</label><label><input type="checkbox" id="iso-valid"> Isocianato cargado</label></div>
+          <label for="isocyanate">Isocianato cargado (kg)<input id="isocyanate" type="number" min="0.001" max="1000000" step="any" required><small id="isocyanate-suggestion" class="field-hint">Elegí una fórmula para calcular el valor sugerido.</small></label>
         </div>
         <input id="product" type="hidden" value="">
         <div class="start-row"><button id="start">Comenzar a pesar</button></div>

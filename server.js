@@ -194,40 +194,64 @@ async function persistFormulas(next) {
 function formatRecordDate(value) {
   return new Date(value).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' });
 }
-async function appendCompletionRecord(session) {
+function formatRecordKg(value) {
+  if (value == null || !Number.isFinite(Number(value))) return 'sin registrar';
+  return `${Number(value).toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`;
+}
+function completionLines(session) {
   const finishedAt = session.finishedAt || new Date().toISOString();
-  const monthFile = resolve(recordsDir, `${finishedAt.slice(0, 7)}.txt`);
-  const validations = session.validations.filter(item => item.confirmed).map(item => item.material).join(', ') || 'ninguna';
   const lines = [
+    '============================================================',
     `FORMULACIÓN ${session.id}`,
+    '============================================================',
     `Inicio: ${formatRecordDate(session.startedAt)}`,
     `Fin: ${formatRecordDate(finishedAt)}`,
     `Operador: ${session.operator}`,
     `Fórmula SAP: ${session.productCode} · ${session.productName}`,
-    `Poliol cargado: ${session.polyolKg} kg`,
-    `Validaciones previas: ${validations}`,
-    'Materiales:'
+    `Poliol cargado: ${formatRecordKg(session.polyolKg)}`,
+    `Isocianato de referencia: ${formatRecordKg(session.isocyanateReferenceKg)}`,
+    `Isocianato sugerido: ${formatRecordKg(session.isocyanateSuggestedKg)}`,
+    `Isocianato cargado: ${formatRecordKg(session.isocyanateKg)}`,
+    `Diferencia de isocianato: ${formatRecordKg(session.isocyanateDifferenceKg)}`,
+    '',
+    'MATERIALES:',
+    '------------------------------------------------------------'
   ];
   for (const entry of session.entries) {
     const minimum = entry.targetKg * (1 - entry.tolerancePct / 100);
     const maximum = entry.targetKg * (1 + entry.tolerancePct / 100);
-    lines.push(`- ${entry.material} · objetivo ${entry.targetKg} kg · rango ${minimum}–${maximum} kg · peso ${entry.weightKg} kg · tara ${entry.tareBeforeKg} kg · resultado ${entry.voidedAt ? 'ANULADO' : 'OK'} · registrado ${formatRecordDate(entry.recordedAt)}`);
+    lines.push(`  ${String(entry.name || entry.material).toUpperCase()}`);
+    lines.push(`  Objetivo: ${formatRecordKg(entry.targetKg)} | Rango: ${formatRecordKg(minimum)} a ${formatRecordKg(maximum)}`);
+    lines.push(`  Real: ${formatRecordKg(entry.weightKg)} | Tara: ${formatRecordKg(entry.tareBeforeKg)} | Resultado: ${entry.voidedAt ? 'ANULADO' : 'OK'} | Registrado: ${formatRecordDate(entry.recordedAt)}`);
   }
+  return lines;
+}
+async function appendCompletionRecord(session) {
+  const finishedAt = session.finishedAt || new Date().toISOString();
+  const monthFile = resolve(recordsDir, `${finishedAt.slice(0, 7)}.txt`);
+  const lines = completionLines(session);
   await mkdir(recordsDir, { recursive: true });
   await appendFile(monthFile, `${lines.join('\n')}\n\n`, 'utf8');
 }
-async function backfillCompletionRecords() {
+async function rebuildCompletionRecords() {
+  const grouped = new Map();
   for (const session of state.sessions.filter(item => item.status === 'FINALIZADA' && item.finishedAt)) {
-    const monthFile = resolve(recordsDir, `${session.finishedAt.slice(0, 7)}.txt`);
-    let existing = '';
-    try { existing = await readFile(monthFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    if (!existing.includes(`FORMULACIÓN ${session.id}`)) await appendCompletionRecord(session);
+    const month = session.finishedAt.slice(0, 7);
+    if (!grouped.has(month)) grouped.set(month, []);
+    grouped.get(month).push(session);
+  }
+  await mkdir(recordsDir, { recursive: true });
+  for (const [month, sessions] of grouped) {
+    const monthFile = resolve(recordsDir, `${month}.txt`);
+    const content = sessions.sort((a, b) => Date.parse(a.finishedAt) - Date.parse(b.finishedAt)).map(session => completionLines(session).join('\n')).join('\n\n');
+    await writeFile(monthFile, `${content}\n`, 'utf8');
   }
 }
 function normalizeFormula(input) {
   const code = String(input.code || '').trim().toUpperCase();
   const name = String(input.name || '').trim();
   const referencePolyolKg = Number(input.referencePolyolKg);
+  const referenceIsocyanateKg = Number(input.referenceIsocyanateKg);
   const formula = Array.isArray(input.formula) ? input.formula.map(item => ({
     material: String(item.material || '').trim().toUpperCase(),
     name: String(item.name || '').trim(),
@@ -237,13 +261,14 @@ function normalizeFormula(input) {
   if (!/^[A-Z0-9_-]{2,32}$/.test(code)) throw new Error('El código SAP debe tener entre 2 y 32 caracteres válidos.');
   if (!name) throw new Error('Ingresá el nombre de la fórmula.');
   if (!Number.isFinite(referencePolyolKg) || referencePolyolKg <= 0) throw new Error('La referencia de poliol debe ser mayor que 0.');
+  if (!Number.isFinite(referenceIsocyanateKg) || referenceIsocyanateKg <= 0) throw new Error('La referencia de isocianato debe ser mayor que 0.');
   if (!formula.length) throw new Error('Agregá al menos un material.');
   formula.forEach((item, index) => {
     if (!item.material || !item.name) throw new Error(`Completá el material ${index + 1}.`);
     if (!Number.isFinite(item.referenceKg) || item.referenceKg <= 0) throw new Error(`La cantidad del material ${index + 1} debe ser mayor que 0.`);
     if (!Number.isFinite(item.tolerancePct) || item.tolerancePct < 0 || item.tolerancePct > 100) throw new Error(`La tolerancia del material ${index + 1} debe estar entre 0 y 100%.`);
   });
-  return { code, name, referencePolyolKg, formula };
+  return { code, name, referencePolyolKg, referenceIsocyanateKg, formula };
 }
 function deviceView(device) {
   const lastSeenMs = device.lastSeenAt ? Date.now() - Date.parse(device.lastSeenAt) : Infinity;
@@ -362,6 +387,10 @@ async function api(req, res, pathname) {
         startedAt: session.startedAt,
         finishedAt: session.finishedAt,
         polyolKg: session.polyolKg,
+        isocyanateReferenceKg: session.isocyanateReferenceKg ?? null,
+        isocyanateSuggestedKg: session.isocyanateSuggestedKg ?? null,
+        isocyanateKg: session.isocyanateKg ?? null,
+        isocyanateDifferenceKg: session.isocyanateDifferenceKg ?? null,
         materials: session.entries.filter(entry => !entry.voidedAt).map(entry => ({
           name: entry.name,
           weightKg: entry.weightKg,
@@ -380,7 +409,8 @@ async function api(req, res, pathname) {
   if (req.method === 'GET' && recordMatch) {
     try {
       const content = await readFile(resolve(recordsDir, recordMatch[1]), 'utf8');
-      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      const download = new URL(req.url, 'http://localhost').searchParams.get('download') === '1';
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...(download ? { 'Content-Disposition': `attachment; filename="${recordMatch[1]}"` } : {}) });
       return res.end(content);
     } catch (error) {
       if (error.code === 'ENOENT') return json(res, 404, { error: 'Registro mensual inexistente.' });
@@ -503,8 +533,8 @@ async function api(req, res, pathname) {
     }
   }
   if (req.method === 'GET' && pathname === '/api/export.csv') {
-    const rows = [['formulacion', 'inicio', 'fin', 'operador', 'producto_sap', 'poliol_cargado_kg', 'validaciones_previas', 'material', 'peso_kg', 'objetivo_kg', 'minimo_kg', 'maximo_kg', 'tara_kg', 'resultado', 'fecha', 'estado']];
-    for (const s of state.sessions) for (const e of s.entries) rows.push([s.id, s.startedAt, s.finishedAt || '', s.operator, s.productCode, s.polyolKg, s.validations.filter(item => item.confirmed).map(item => item.material).join(','), e.material, e.weightKg, e.targetKg, e.targetKg * (1 - e.tolerancePct / 100), e.targetKg * (1 + e.tolerancePct / 100), e.tareBeforeKg, e.voidedAt ? 'ANULADO' : 'OK', e.recordedAt, s.status]);
+    const rows = [['formulacion', 'inicio', 'fin', 'operador', 'producto_sap', 'poliol_cargado_kg', 'isocianato_referencia_kg', 'isocianato_sugerido_kg', 'isocianato_cargado_kg', 'isocianato_diferencia_kg', 'material', 'peso_kg', 'objetivo_kg', 'minimo_kg', 'maximo_kg', 'tara_kg', 'resultado', 'fecha', 'estado']];
+    for (const s of state.sessions) for (const e of s.entries) rows.push([s.id, s.startedAt, s.finishedAt || '', s.operator, s.productCode, s.polyolKg, s.isocyanateReferenceKg ?? '', s.isocyanateSuggestedKg ?? '', s.isocyanateKg ?? '', s.isocyanateDifferenceKg ?? '', e.material, e.weightKg, e.targetKg, e.targetKg * (1 - e.tolerancePct / 100), e.targetKg * (1 + e.tolerancePct / 100), e.tareBeforeKg, e.voidedAt ? 'ANULADO' : 'OK', e.recordedAt, s.status]);
     res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="pesadas.csv"' });
     return res.end('\uFEFF' + rows.map(row => row.map(csvCell).join(';')).join('\r\n'));
   }
@@ -530,6 +560,6 @@ const server = http.createServer((req, res) => {
   }).catch(console.error);
 });
 const host = process.env.HOST || '127.0.0.1';
-await backfillCompletionRecords();
+await rebuildCompletionRecords();
 server.listen(Number(process.env.PORT || 3000), host, () => console.log(`Balanza local: http://${host}:${server.address().port}`));
 startLocalSerial();

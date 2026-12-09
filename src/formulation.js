@@ -1,10 +1,10 @@
 // Recetas ilustrativas: reemplazar por valores aprobados en planta.
 export let products = [
-  { code: 'SAP-001', name: 'PU demostración A', referencePolyolKg: 190, formula: [
+  { code: 'SAP-001', name: 'PU demostración A', referencePolyolKg: 190, referenceIsocyanateKg: 190, formula: [
     { material: 'MAT-AGUA', name: 'Agua', referenceKg: 2.5, tolerancePct: 2 },
     { material: 'MAT-ADITIVO', name: 'Aditivo A', referenceKg: 0.5, tolerancePct: 4 }
   ] },
-  { code: 'SAP-002', name: 'PU demostración B', referencePolyolKg: 190, formula: [
+  { code: 'SAP-002', name: 'PU demostración B', referencePolyolKg: 190, referenceIsocyanateKg: 190, formula: [
     { material: 'MAT-AGUA', name: 'Agua', referenceKg: 1.5, tolerancePct: 2 },
     { material: 'MAT-ADITIVO', name: 'Aditivo B', referenceKg: 0.5, tolerancePct: 3 }
   ] }
@@ -17,11 +17,17 @@ export function createSession(input, id) {
   const recipe = products.find(p => p.code === input.productCode);
   check(recipe, 'Producto SAP inexistente.');
   check(typeof input.polyolKg === 'number' && Number.isFinite(input.polyolKg) && input.polyolKg > 0 && input.polyolKg <= 1000000, 'Ingresá los kg reales de poliol.');
-  check(input.polyolValidated === true && input.isocyanateValidated === true, 'Confirmá la validación de poliol e isocianato, dosificados aparte.');
+  check(typeof input.isocyanateKg === 'number' && Number.isFinite(input.isocyanateKg) && input.isocyanateKg > 0 && input.isocyanateKg <= 1000000, 'Ingresá los kg reales de isocianato.');
+  const isocyanateSuggestedKg = Number.isFinite(recipe.referenceIsocyanateKg) && recipe.referenceIsocyanateKg > 0
+    ? recipe.referenceIsocyanateKg * input.polyolKg / recipe.referencePolyolKg
+    : null;
   return { id: `FORM-${String(id).padStart(5, '0')}`, productCode: recipe.code, productName: recipe.name,
     recipe: structuredClone(recipe), operator: String(input.operator || 'Operador demo'), status: 'INICIADA',
     startedAt: new Date().toISOString(), polyolKg: input.polyolKg,
-    validations: ['POLIOL', 'ISOCIANATO'].map(material => ({ material, confirmed: true, at: new Date().toISOString() })),
+    isocyanateReferenceKg: recipe.referenceIsocyanateKg ?? null,
+    isocyanateSuggestedKg, isocyanateKg: input.isocyanateKg,
+    isocyanateDifferenceKg: isocyanateSuggestedKg == null ? null : input.isocyanateKg - isocyanateSuggestedKg,
+    validations: [],
     simulatedWeightKg: 0, zeroOffsetKg: 0, needsTare: true, scaleStable: true,
     scaleReceivedAt: new Date().toISOString(), scaleSource: 'SIMULATED', entries: [], tares: [], audit: [] };
 }

@@ -6,21 +6,19 @@
 </head>
 <body>
   <main>
-    <header><div><p class="eyebrow">PLANTA · TRAZABILIDAD</p><h1>Registros mensuales</h1><p class="muted">Resumen de formulaciones finalizadas.</p></div><div class="site-actions"><a class="secondary" href="/">Volver a la balanza</a><a class="secondary" href="/api/export.csv" download="pesadas.csv">Descargar CSV</a></div></header>
+    <header><div><p class="eyebrow">PLANTA · TRAZABILIDAD</p><h1>Registros mensuales</h1><p class="muted">Resumen de formulaciones finalizadas.</p></div><div class="site-actions"><a class="secondary" href="/">Volver a la balanza</a></div></header>
     <section class="card records-card">
+      <div class="record-toolbar"><label for="record-month"><strong>Mes para descargar</strong><select id="record-month"><option value="">Cargando registros…</option></select></label><a id="record-download" class="secondary" download>Descargar TXT del mes</a></div>
+      <p id="records-status" class="muted" role="status"></p>
       <div class="history-filters">
         <label for="history-formula"><strong>Fórmula</strong><select id="history-formula"><option value="">Todas</option></select></label>
         <label for="history-from"><strong>Desde</strong><input id="history-from" type="date"></label>
         <label for="history-to"><strong>Hasta</strong><input id="history-to" type="date"></label>
       </div>
       <p id="history-status" class="muted" role="status"></p>
-      <div class="history-table-wrap"><table class="history-table"><thead><tr><th>Fecha</th><th>Formulación</th><th>Operador</th><th>Poliol</th><th>Materiales</th></tr></thead><tbody id="history-rows"><tr><td colspan="5">Cargando historial…</td></tr></tbody></table></div>
+      <div class="history-table-wrap"><table class="history-table"><thead><tr><th>ID</th><th>Fecha</th><th>Formulación</th><th>Operador</th><th>Poliol</th><th>Isocianato</th><th>Materiales</th></tr></thead><tbody id="history-rows"><tr><td colspan="7">Cargando historial…</td></tr></tbody></table></div>
     </section>
-    <section class="card records-card">
-      <label for="record-month"><strong>Mes</strong><select id="record-month"><option value="">Cargando registros…</option></select></label>
-      <p id="records-status" class="muted" role="status"></p>
-      <pre id="record-content" class="record-content">Seleccioná un mes para ver sus registros.</pre>
-    </section>
+    <p id="record-content" class="muted hidden">El TXT mensual se guarda en la PC y puede descargarse cuando sea necesario.</p>
   </main>
   <script type="module" src="/records.js"></script>
 </body>

@@ -1,6 +1,7 @@
 const monthSelect = document.querySelector('#record-month');
 const status = document.querySelector('#records-status');
 const content = document.querySelector('#record-content');
+const download = document.querySelector('#record-download');
 const formulaSelect = document.querySelector('#history-formula');
 const fromInput = document.querySelector('#history-from');
 const toInput = document.querySelector('#history-to');
@@ -19,9 +20,9 @@ async function loadHistory() {
     const response = await fetch(`/api/history?${params}`, { cache: 'no-store' });
     const history = await response.json();
     if (!response.ok) throw new Error(history.error || 'No se pudo cargar el historial.');
-    historyRows.innerHTML = history.length ? history.map(item => `<tr><td>${escape(date(item.finishedAt))}</td><td><strong>${escape(item.formulaName)}</strong><small>${escape(item.formulaCode)}</small></td><td>${escape(item.operator)}</td><td>${Number(item.polyolKg).toLocaleString('es-AR', { maximumFractionDigits: 3 })} kg</td><td>${item.materials.map(material => `${escape(material.name)}: ${Number(material.weightKg).toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`).join('<br>')}</td></tr>`).join('') : '<tr><td colspan="5">No hay formulaciones que coincidan con los filtros.</td></tr>';
+    historyRows.innerHTML = history.length ? history.map(item => `<tr><td><strong>${escape(item.id)}</strong></td><td>${escape(date(item.finishedAt))}</td><td><strong>${escape(item.formulaName)}</strong><small>${escape(item.formulaCode)}</small></td><td>${escape(item.operator)}</td><td>${Number(item.polyolKg).toLocaleString('es-AR', { maximumFractionDigits: 3 })} kg</td><td>Cargado: ${Number(item.isocyanateKg).toLocaleString('es-AR', { maximumFractionDigits: 3 })} kg<br><small>Sugerido: ${item.isocyanateSuggestedKg == null ? '—' : `${Number(item.isocyanateSuggestedKg).toLocaleString('es-AR', { maximumFractionDigits: 3 })} kg`}</small></td><td>${item.materials.map(material => `${escape(material.name)}: ${Number(material.weightKg).toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`).join('<br>')}</td></tr>`).join('') : '<tr><td colspan="7">No hay formulaciones que coincidan con los filtros.</td></tr>';
     historyStatus.textContent = `${history.length} formulación${history.length === 1 ? '' : 'es'} finalizada${history.length === 1 ? '' : 's'}.`;
-  } catch (error) { historyRows.innerHTML = `<tr><td colspan="5">${escape(error.message)}</td></tr>`; historyStatus.textContent = ''; }
+  } catch (error) { historyRows.innerHTML = `<tr><td colspan="7">${escape(error.message)}</td></tr>`; historyStatus.textContent = ''; }
 }
 
 async function loadFormulaFilters() {
@@ -33,15 +34,15 @@ async function loadFormulaFilters() {
 }
 
 async function loadRecord(file) {
-  if (!file) { content.textContent = 'Seleccioná un mes para ver sus registros.'; return; }
-  content.textContent = 'Cargando…';
+  if (!file) { content.textContent = 'Seleccioná un mes para descargar sus registros.'; download.removeAttribute('href'); return; }
+  download.href = `/api/records/${encodeURIComponent(file)}?download=1`;
+  content.textContent = `TXT ${file} listo para descargar.`;
   try {
     const response = await fetch(`/api/records/${encodeURIComponent(file)}`, { cache: 'no-store' });
-    const data = await response.text();
-    if (!response.ok) throw new Error(data || 'No se pudo cargar el registro.');
-    content.textContent = data;
+    if (!response.ok) throw new Error(await response.text() || 'No se pudo cargar el registro.');
   } catch (error) {
     content.textContent = '';
+    download.removeAttribute('href');
     status.textContent = error.message;
   }
 }

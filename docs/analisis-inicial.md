@@ -73,11 +73,34 @@ Probar serial USB con el ESP32, calibrar HX711, agregar estado de estabilidad, d
 
 ### Fase 4 — piloto de planta
 
-Una balanza, un producto y una fórmula real. Comparar registros con el método manual y ajustar tolerancias.
+El piloto se realiza con una única balanza de aditivos conectada por **USB** a una PC local. El hardware actual es un ESP32 con HX711 y celda de carga de 10 kg, suficiente para las pruebas pero no necesariamente para producción. Para planta se debe evaluar una celda/balanza de 20 kg o más, considerando el peso del recipiente y de los aditivos.
+
+El flujo operativo acordado es:
+
+1. Seleccionar la fórmula, identificar al operador e ingresar los kg reales de poliol cargado.
+2. Registrar los kg de isocianato cargado. El isocianato no se formula con aditivos; se carga como componente separado y se evita fraccionarlo con bombas por riesgo de cristalización y daño de mangueras.
+3. Usar como referencias iniciales de poliol los fraccionamientos de 190 kg, 95 kg y 45/47,5 kg, según la definición que confirme planta. La fórmula calcula los objetivos proporcionales de los aditivos a partir del poliol real.
+4. Pesar cada aditivo en su propio recipiente, en el orden definido por la fórmula. El recipiente anterior se retira y el siguiente se tara antes de cargar el próximo material.
+5. Registrar únicamente lecturas obtenidas de la balanza USB. El botón OK queda habilitado solo dentro del rango bajo/alto definido para el aditivo; una lectura por debajo o por encima no se registra.
+6. Mostrar el avance mediante la barra y el semáforo de la pantalla, además de la tira LED incremental: amarillo cuando falta material, verde dentro del rango y rojo cuando se supera el máximo.
+7. Comparar durante el piloto los registros del sistema contra el método manual, verificar la estabilidad de la lectura y ajustar las tolerancias por material. No debe asumirse una tolerancia única: 1 % de 200 g no representa la misma exigencia que 1 % de 7 kg.
+
+La tara no tiene rango propio: se permite tarar con el recipiente vacío o con remanentes, porque los recipientes pueden ser jarritas, baldes o bidones y su peso/retención varía. La tara se reinicia al cambiar de material para no acumular offset y perder capacidad útil de la celda.
 
 ### Fase 5 — servidor e integración
 
-Publicar en intranet, documentar operación y seguridad, y conectar el formato aprobado por SAP.
+Durante el piloto, el servidor Node.js corre en la PC local y recibe la lectura del ESP32 exclusivamente por USB. Wi-Fi, VM e integración por red quedan fuera del alcance actual. La información se persiste localmente para conservar la trazabilidad aunque todavía no exista una conexión con SAP.
+
+El servidor debe conservar, como mínimo:
+
+- fórmula, código SAP, operador, fecha y hora de inicio y fin;
+- poliol cargado, isocianato de referencia, isocianato sugerido por proporción e isocianato cargado real;
+- orden de los aditivos, objetivo, tolerancia, rango, peso real, tara aplicada, resultado y cualquier reinicio/anulación;
+- auditoría de las acciones y estado de la balanza USB.
+
+Los datos se guardan en JSON local, se agrega un resumen legible a un TXT mensual y se ofrece un CSV para análisis posterior. La pantalla de registros permite consultar formulaciones finalizadas y filtrar por fórmula y fecha. El sistema no debe permitir finalizar una formulación con materiales faltantes ni registrar pesos inventados cuando la simulación no está habilitada.
+
+La integración con SAP queda como etapa posterior: primero Sistemas debe entregar la BOM real con código, descripción, cantidades por base, unidad, orden de carga y tolerancias. Luego se validará el formato de importación/exportación y se definirá si corresponde publicar el servicio en una intranet. Antes de abrirlo a otras PCs deberán definirse roles, permisos, protección de configuración/calibración y copias de seguridad.
 
 ## Actualización 10/11/2026 — reglas de la reunión
 

@@ -1,7 +1,18 @@
 ﻿const $ = selector => document.querySelector(selector);
-let session = null, busy = false, liveWeightKg = null;
+let session = null, busy = false, liveWeightKg = null, formulaOptions = [];
 let devicePoll;
 const kg = value => value == null ? '—' : Number(value).toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+function updateIsocyanateSuggestion() {
+  const formula = formulaOptions.find(item => item.code === $('#product').value);
+  const polyolKg = Number($('#polyol').value);
+  const suggestion = formula && Number.isFinite(Number(formula.referenceIsocyanateKg)) && Number(formula.referenceIsocyanateKg) > 0 && Number.isFinite(polyolKg) && polyolKg > 0
+    ? Number(formula.referenceIsocyanateKg) * polyolKg / Number(formula.referencePolyolKg)
+    : null;
+  $('#isocyanate-suggestion').textContent = suggestion == null
+    ? 'La fórmula todavía no tiene referencia de isocianato configurada.'
+    : `Sugerido por proporción: ${kg(suggestion)} kg. Podés editarlo si la carga real es diferente.`;
+  if (suggestion != null && !$('#isocyanate').dataset.edited) $('#isocyanate').value = String(Number(suggestion.toFixed(6)));
+}
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 function updateWeightProgress(s) {
   const fill = $('#progress-fill');
@@ -113,11 +124,13 @@ async function run(task, errorId = '#work-error') {
 async function act(action, payload = {}) {
   session = await request(`/api/sessions/${session.id}/${action}`, { method: 'POST', body: JSON.stringify(payload) });
 }
-document.querySelectorAll('[data-polyol]').forEach(button => button.onclick = () => { $('#polyol').value = button.dataset.polyol; });
+document.querySelectorAll('[data-polyol]').forEach(button => button.onclick = () => { $('#polyol').value = button.dataset.polyol; updateIsocyanateSuggestion(); });
+$('#polyol').addEventListener('input', updateIsocyanateSuggestion);
+$('#isocyanate').addEventListener('input', () => { $('#isocyanate').dataset.edited = 'true'; });
 $('#start').onclick = () => run(async () => {
   const selectedOperator = $('#operator').value.trim();
   if (!selectedOperator) throw new Error('Seleccioná o ingresá el operador antes de comenzar.');
-  session = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ productCode: $('#product').value.trim().toUpperCase(), operator: selectedOperator, polyolKg: Number($('#polyol').value), polyolValidated: $('#polyol-valid').checked, isocyanateValidated: $('#iso-valid').checked }) });
+  session = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ productCode: $('#product').value.trim().toUpperCase(), operator: selectedOperator, polyolKg: Number($('#polyol').value), isocyanateKg: Number($('#isocyanate').value) }) });
   localStorage.setItem('balanza-session', session.id);
 }, '#start-error');
 $('#zero').onclick = () => run(async () => {
@@ -134,17 +147,20 @@ async function resume(id) {
   localStorage.setItem('balanza-session', session.id);
 }
 run(async () => {
-  const products = await request('/api/products');
-  $('#products').replaceChildren(...products.map(p => {
+  formulaOptions = await request('/api/products');
+  $('#products').replaceChildren(...formulaOptions.map(p => {
     const button = document.createElement('button'); button.className = 'formula-choice';
     const components = (p.formula || p.materials || p.steps || []).map(item => item.name || item.material).filter(Boolean).join(' · ');
     button.innerHTML = `<strong>${escape(p.name || p.code)}</strong><small>${escape(p.code)}${components ? ` · ${escape(components)}` : ''}</small>`;
     button.onclick = () => {
       $('#product').value = p.code;
+      $('#isocyanate').dataset.edited = '';
+      updateIsocyanateSuggestion();
       document.querySelectorAll('.formula-choice').forEach(choice => choice.classList.remove('selected'));
       button.classList.add('selected');
     }; return button;
   }));
+  updateIsocyanateSuggestion();
   const saved = localStorage.getItem('balanza-session');
   if (saved) await resume(saved);
 }, '#start-error');

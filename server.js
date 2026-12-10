@@ -195,8 +195,11 @@ function formatRecordDate(value) {
   return new Date(value).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' });
 }
 function formatRecordKg(value) {
-  if (value == null || !Number.isFinite(Number(value))) return 'sin registrar';
+  if (value == null || !Number.isFinite(Number(value))) return null;
   return `${Number(value).toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`;
+}
+function hasRecordKg(value) {
+  return value != null && Number.isFinite(Number(value));
 }
 function completionLines(session) {
   const finishedAt = session.finishedAt || new Date().toISOString();
@@ -209,14 +212,18 @@ function completionLines(session) {
     `Operador: ${session.operator}`,
     `Fórmula SAP: ${session.productCode} · ${session.productName}`,
     `Poliol cargado: ${formatRecordKg(session.polyolKg)}`,
-    `Isocianato de referencia: ${formatRecordKg(session.isocyanateReferenceKg)}`,
-    `Isocianato sugerido: ${formatRecordKg(session.isocyanateSuggestedKg)}`,
-    `Isocianato cargado: ${formatRecordKg(session.isocyanateKg)}`,
-    `Diferencia de isocianato: ${formatRecordKg(session.isocyanateDifferenceKg)}`,
     '',
     'MATERIALES:',
     '------------------------------------------------------------'
   ];
+  const isocyanateLines = [
+    ['Isocianato de referencia', session.isocyanateReferenceKg],
+    ['Isocianato sugerido', session.isocyanateSuggestedKg],
+    ['Isocianato cargado', session.isocyanateKg],
+    ['Diferencia de isocianato', session.isocyanateDifferenceKg]
+  ];
+  const insertAt = lines.findIndex(line => line === '');
+  lines.splice(insertAt, 0, ...isocyanateLines.filter(([, value]) => hasRecordKg(value)).map(([label, value]) => `${label}: ${formatRecordKg(value)}`));
   for (const entry of session.entries) {
     const minimum = entry.targetKg * (1 - entry.tolerancePct / 100);
     const maximum = entry.targetKg * (1 + entry.tolerancePct / 100);
@@ -231,21 +238,18 @@ async function appendCompletionRecord(session) {
   const monthFile = resolve(recordsDir, `${finishedAt.slice(0, 7)}.txt`);
   const lines = completionLines(session);
   await mkdir(recordsDir, { recursive: true });
+  let existing = '';
+  try { existing = await readFile(monthFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (existing.includes(`FORMULACIÓN ${session.id}`) || existing.includes(`FORMULACION ${session.id}`)) return false;
   await appendFile(monthFile, `${lines.join('\n')}\n\n`, 'utf8');
+  return true;
 }
-async function rebuildCompletionRecords() {
-  const grouped = new Map();
-  for (const session of state.sessions.filter(item => item.status === 'FINALIZADA' && item.finishedAt)) {
-    const month = session.finishedAt.slice(0, 7);
-    if (!grouped.has(month)) grouped.set(month, []);
-    grouped.get(month).push(session);
-  }
+async function backfillCompletionRecords() {
   await mkdir(recordsDir, { recursive: true });
-  for (const [month, sessions] of grouped) {
-    const monthFile = resolve(recordsDir, `${month}.txt`);
-    const content = sessions.sort((a, b) => Date.parse(a.finishedAt) - Date.parse(b.finishedAt)).map(session => completionLines(session).join('\n')).join('\n\n');
-    await writeFile(monthFile, `${content}\n`, 'utf8');
-  }
+  const sessions = state.sessions
+    .filter(item => item.status === 'FINALIZADA' && item.finishedAt)
+    .sort((a, b) => Date.parse(a.finishedAt) - Date.parse(b.finishedAt));
+  for (const session of sessions) await appendCompletionRecord(session);
 }
 function normalizeFormula(input) {
   const code = String(input.code || '').trim().toUpperCase();
@@ -294,6 +298,11 @@ function csvCell(value) {
   let text = String(value ?? '');
   if (/^[=+@-]/.test(text)) text = `'${text}`;
   return `"${text.replaceAll('"', '""')}"`;
+}
+function exportRows(sessions) {
+  const rows = [['formulacion', 'inicio', 'fin', 'operador', 'producto_sap', 'poliol_cargado_kg', 'isocianato_referencia_kg', 'isocianato_sugerido_kg', 'isocianato_cargado_kg', 'isocianato_diferencia_kg', 'material', 'peso_kg', 'objetivo_kg', 'minimo_kg', 'maximo_kg', 'tara_kg', 'resultado', 'fecha', 'estado']];
+  for (const s of sessions) for (const e of s.entries) rows.push([s.id, s.startedAt, s.finishedAt || '', s.operator, s.productCode, s.polyolKg, s.isocyanateReferenceKg ?? '', s.isocyanateSuggestedKg ?? '', s.isocyanateKg ?? '', s.isocyanateDifferenceKg ?? '', e.material, e.weightKg, e.targetKg, e.targetKg * (1 - e.tolerancePct / 100), e.targetKg * (1 + e.tolerancePct / 100), e.tareBeforeKg, e.voidedAt ? 'ANULADO' : 'OK', e.recordedAt, s.status]);
+  return rows;
 }
 async function api(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/devices') return json(res, 200, deviceState.devices.map(deviceView));
@@ -375,7 +384,13 @@ async function api(req, res, pathname) {
     if (!validDate(from) || !validDate(to)) return json(res, 400, { error: 'Las fechas deben tener formato AAAA-MM-DD.' });
     const history = state.sessions
       .filter(session => session.status === 'FINALIZADA' && session.finishedAt)
-      .filter(session => !formula || session.productCode === formula || session.productName.toUpperCase().includes(formula))
+      .filter(session => {
+        if (!formula) return true;
+        const searchable = [session.id, session.productCode, session.productName]
+          .map(value => String(value || '').toUpperCase())
+          .join(' ');
+        return searchable.includes(formula);
+      })
       .filter(session => !from || session.finishedAt.slice(0, 10) >= from)
       .filter(session => !to || session.finishedAt.slice(0, 10) <= to)
       .sort((a, b) => Date.parse(b.finishedAt) - Date.parse(a.finishedAt))
@@ -395,7 +410,10 @@ async function api(req, res, pathname) {
           name: entry.name,
           weightKg: entry.weightKg,
           targetKg: entry.targetKg,
-          tareKg: entry.tareBeforeKg
+          minKg: entry.targetKg * (1 - entry.tolerancePct / 100),
+          maxKg: entry.targetKg * (1 + entry.tolerancePct / 100),
+          tareKg: entry.tareBeforeKg,
+          result: 'OK'
         }))
       }));
     return json(res, 200, history);
@@ -404,6 +422,15 @@ async function api(req, res, pathname) {
     let files = [];
     try { files = await readdir(recordsDir); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     return json(res, 200, files.filter(file => /^\d{4}-\d{2}\.txt$/.test(file)).sort().reverse());
+  }
+  const monthlyCsvMatch = pathname.match(/^\/api\/records\/(\d{4}-\d{2})\.csv$/);
+  if (req.method === 'GET' && monthlyCsvMatch) {
+    const month = monthlyCsvMatch[1];
+    const sessions = state.sessions.filter(session => session.status === 'FINALIZADA' && session.finishedAt?.startsWith(month));
+    const rows = exportRows(sessions);
+    const download = new URL(req.url, 'http://localhost').searchParams.get('download') === '1';
+    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store', ...(download ? { 'Content-Disposition': `attachment; filename="${month}.csv"` } : {}) });
+    return res.end('\uFEFF' + rows.map(row => row.map(csvCell).join(';')).join('\r\n'));
   }
   const recordMatch = pathname.match(/^\/api\/records\/(\d{4}-\d{2}\.txt)$/);
   if (req.method === 'GET' && recordMatch) {
@@ -533,8 +560,7 @@ async function api(req, res, pathname) {
     }
   }
   if (req.method === 'GET' && pathname === '/api/export.csv') {
-    const rows = [['formulacion', 'inicio', 'fin', 'operador', 'producto_sap', 'poliol_cargado_kg', 'isocianato_referencia_kg', 'isocianato_sugerido_kg', 'isocianato_cargado_kg', 'isocianato_diferencia_kg', 'material', 'peso_kg', 'objetivo_kg', 'minimo_kg', 'maximo_kg', 'tara_kg', 'resultado', 'fecha', 'estado']];
-    for (const s of state.sessions) for (const e of s.entries) rows.push([s.id, s.startedAt, s.finishedAt || '', s.operator, s.productCode, s.polyolKg, s.isocyanateReferenceKg ?? '', s.isocyanateSuggestedKg ?? '', s.isocyanateKg ?? '', s.isocyanateDifferenceKg ?? '', e.material, e.weightKg, e.targetKg, e.targetKg * (1 - e.tolerancePct / 100), e.targetKg * (1 + e.tolerancePct / 100), e.tareBeforeKg, e.voidedAt ? 'ANULADO' : 'OK', e.recordedAt, s.status]);
+    const rows = exportRows(state.sessions);
     res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="pesadas.csv"' });
     return res.end('\uFEFF' + rows.map(row => row.map(csvCell).join(';')).join('\r\n'));
   }
@@ -560,6 +586,6 @@ const server = http.createServer((req, res) => {
   }).catch(console.error);
 });
 const host = process.env.HOST || '127.0.0.1';
-await rebuildCompletionRecords();
+await backfillCompletionRecords();
 server.listen(Number(process.env.PORT || 3000), host, () => console.log(`Balanza local: http://${host}:${server.address().port}`));
 startLocalSerial();

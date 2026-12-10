@@ -1,6 +1,6 @@
 ﻿# Balanza digital y trazabilidad de formulaciones
 
-Prototipo local sin hardware, basado en [documentación base](docs/_documentacion_base.pdf).
+Aplicación local de formulación y trazabilidad integrada con una balanza ESP32 por USB, basada en [documentación base](docs/_documentacion_base.pdf).
 
 ## Ejecutar
 
@@ -25,29 +25,21 @@ Antes de iniciar una formulación, el operador o responsable puede abrir **Confi
 
 Las recetas SAP-001 y SAP-002, cantidades y tolerancias son **ejemplos inventados**, no fórmulas aprobadas. Cada preparación guarda una copia de la receta utilizada. El cálculo conserva la precisión de JavaScript; la pantalla muestra hasta seis decimales en kg.
 
-El simulador recibe el peso neto del recipiente actual: con receta SAP-001 y 190 kg de poliol, ingresar 2,5 kg de agua, OK y luego 0,5 kg para el siguiente aditivo. El indicador vuelve a cero con cada OK. La integración Wi‑Fi del ESP32 está documentada en [`docs/arquitectura-wifi.md`](docs/arquitectura-wifi.md).
+En la operación normal, el servidor recibe por USB la lectura neta de la balanza. Para pruebas automatizadas puede habilitarse el simulador con `ALLOW_SIMULATION=1`.
 
 ## Datos
 
-Los registros, validaciones y auditoría se guardan en `data/sessions.json` mediante reemplazo de archivo temporal y escrituras serializadas. Persisten al reiniciar y se recuperan desde la pantalla inicial. No ejecutar dos servidores contra el mismo archivo. Para respaldar, detener el servidor y copiar `data/`. Si el archivo está corrupto, el servidor se detiene sin sobrescribirlo. No es todavía una base de datos de producción.
+Los registros, validaciones y auditoría se guardan en `data/sessions.json` mediante reemplazo de archivo temporal y escrituras serializadas. Los resúmenes mensuales se agregan en `registros/AAAA-MM.txt`. Persisten al reiniciar y se recuperan desde la pantalla inicial. No ejecutar dos servidores contra el mismo archivo. Para respaldar, detener el servidor y copiar periódicamente `data/` y `registros/`. Si un archivo está corrupto, el servidor se detiene sin sobrescribirlo. No es todavía una base de datos de producción.
 
 La lógica de negocio vive únicamente en `src/formulation.js`, ejecutada por el servidor. Sin conexión la pantalla informa error: no hay modo demo autónomo.
 
 ## Configuración
 
-Por defecto escucha en 127.0.0.1:3000. Para pruebas de intranet:
-
-```powershell
-$env:HOST = '0.0.0.0'
-$env:PORT = '3000'
-node server.js
-```
-
-Acceder desde otra máquina con `http://IP-DEL-SERVIDOR:3000`. Para que el ESP32 llegue al servidor, usar `npm run start:lan` o `iniciar-servidor.cmd`, que escucha en todas las interfaces. El acceso requiere conectividad y regla de firewall. La API de dispositivo usa token en `X-Device-Token`; autenticación de usuarios, permisos y Nginx/HTTPS quedan para producción. `DATA_FILE` permite elegir otra ruta de almacenamiento.
+Por defecto escucha en 127.0.0.1:3000 y trabaja con la balanza local conectada por USB. `DATA_FILE`, `DEVICES_FILE`, `FORMULAS_FILE` y `RECORDS_DIR` permiten elegir otras rutas de almacenamiento para pruebas o respaldos.
 
 ## Prueba inicial de hardware
 
-El proyecto PlatformIO y las instrucciones de conexión, carga, tara, calibración y portal Wi‑Fi están en [`firmware-balanza/README.md`](firmware-balanza/README.md). El dashboard muestra el estado de la balanza y permite tomar la última lectura Wi‑Fi en la formulación activa.
+El proyecto PlatformIO y las instrucciones de conexión, carga, tara y calibración están en [`firmware-balanza/README.md`](firmware-balanza/README.md). El dashboard muestra el estado de la balanza y recibe la lectura por USB.
 
 ## Pruebas de la aplicación
 

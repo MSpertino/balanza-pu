@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -52,6 +52,47 @@ test('API bloquea exceso, conserva datos al reiniciar y serializa creaciones', a
     const live = await fetch(url + path + '/live-weight', { method: 'POST' });
     assert.equal(live.status, 200); assert.equal((await live.json()).currentWeightKg, 0.5);
     const stored = JSON.parse(await readFile(join(dir, 'sessions.json'), 'utf8')); assert.equal(stored.sessions.length, 2);
+  } finally {
+    if (child) await stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('el backfill es append-only, idempotente y conserva líneas manuales', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'balanza-record-restart-test-'));
+  let child;
+  const env = { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_FILE: join(dir, 'sessions.json'), DEVICES_FILE: join(dir, 'devices.json'), RECORDS_DIR: join(dir, 'registros'), ALLOW_SIMULATION: '1' };
+  const start = async () => {
+    child = spawn(process.execPath, ['server.js'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    return await new Promise((resolve, reject) => {
+      let output = '', errors = '';
+      const timer = setTimeout(() => reject(new Error('Timeout de inicio: ' + errors)), 10000);
+      child.stderr.on('data', chunk => { errors += chunk; });
+      child.stdout.on('data', chunk => { output += chunk; const match = output.match(/http:\/\/127\.0\.0\.1:\d+/); if (match) { clearTimeout(timer); resolve(match[0]); } });
+      child.once('error', error => { clearTimeout(timer); reject(error); });
+      child.once('exit', code => { clearTimeout(timer); reject(new Error(`Servidor terminó ${code}: ${errors}`)); });
+    });
+  };
+  const stop = async () => { const exited = once(child, 'exit'); child.kill(); await exited; child = null; };
+  try {
+    let url = await start();
+    const post = (path, data) => fetch(url + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const session = await post('/api/sessions', { productCode: 'SAP-001', polyolKg: 190, isocyanateKg: 190 }).then(response => response.json());
+    const path = `/api/sessions/${session.id}`;
+    await post(path + '/zero', {});
+    await post(path + '/simulate', { weightKg: 2.5 });
+    await post(path + '/record', { expectedMaterial: 'MAT-AGUA' });
+    await post(path + '/zero', {});
+    await post(path + '/simulate', { weightKg: 0.5 });
+    await post(path + '/record', { expectedMaterial: 'MAT-ADITIVO' });
+    const finished = await post(path + '/finish', {}).then(response => response.json());
+    const monthFile = join(dir, 'registros', `${finished.finishedAt.slice(0, 7)}.txt`);
+    await appendFile(monthFile, 'NOTA MANUAL QUE DEBE SOBREVIVIR\n', 'utf8');
+    const beforeRestart = await readFile(monthFile, 'utf8');
+    await stop();
+    url = await start();
+    assert.equal(await readFile(monthFile, 'utf8'), beforeRestart);
+    await stop();
   } finally {
     if (child) await stop();
     await rm(dir, { recursive: true, force: true });
@@ -118,6 +159,9 @@ test('guarda resumen mensual y amplía el CSV al finalizar', async () => {
     assert.match(csv, /poliol_cargado_kg/);
     assert.match(csv, /tara_kg/);
     assert.match(csv, /MAT-AGUA/);
+    const monthlyCsv = await fetch(url + `/api/records/${recordFiles[0].replace('.txt', '.csv')}?download=1`);
+    assert.equal(monthlyCsv.status, 200);
+    assert.match(await monthlyCsv.text(), /MAT-AGUA/);
   } finally {
     if (child) { child.kill(); await once(child, 'exit'); }
     await rm(dir, { recursive: true, force: true });

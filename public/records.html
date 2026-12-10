@@ -8,17 +8,17 @@
   <main>
     <header><div><p class="eyebrow">PLANTA · TRAZABILIDAD</p><h1>Registros mensuales</h1><p class="muted">Resumen de formulaciones finalizadas.</p></div><div class="site-actions"><a class="secondary" href="/">Volver a la balanza</a></div></header>
     <section class="card records-card">
-      <div class="record-toolbar"><label for="record-month"><strong>Mes para descargar</strong><select id="record-month"><option value="">Cargando registros…</option></select></label><a id="record-download" class="secondary" download>Descargar TXT del mes</a></div>
+      <div class="record-toolbar"><label for="record-month"><strong>Mes para descargar</strong><select id="record-month"><option value="">Cargando…</option></select></label><div class="record-downloads"><a id="record-download" class="secondary" download>Descargar .txt</a><a id="record-csv-download" class="secondary" download>Descargar CSV del mes</a></div></div>
       <p id="records-status" class="muted" role="status"></p>
       <div class="history-filters">
-        <label for="history-formula"><strong>Fórmula</strong><select id="history-formula"><option value="">Todas</option></select></label>
+        <label for="history-formula"><strong>Buscar fórmula</strong><input id="history-formula" type="search" placeholder="ID, código SAP o nombre de fórmula" autocomplete="off"></label>
         <label for="history-from"><strong>Desde</strong><input id="history-from" type="date"></label>
         <label for="history-to"><strong>Hasta</strong><input id="history-to" type="date"></label>
       </div>
       <p id="history-status" class="muted" role="status"></p>
-      <div class="history-table-wrap"><table class="history-table"><thead><tr><th>ID</th><th>Fecha</th><th>Formulación</th><th>Operador</th><th>Poliol</th><th>Isocianato</th><th>Materiales</th></tr></thead><tbody id="history-rows"><tr><td colspan="7">Cargando historial…</td></tr></tbody></table></div>
+      <div class="history-table-wrap"><table class="history-table"><thead><tr><th>ID</th><th>Fecha</th><th>Formulación</th><th>Operador</th><th>Poliol</th><th>Isocianato</th><th>Detalle</th></tr></thead><tbody id="history-rows"><tr><td colspan="7">Cargando historial…</td></tr></tbody></table></div>
     </section>
-    <p id="record-content" class="muted hidden">El TXT mensual se guarda en la PC y puede descargarse cuando sea necesario.</p>
+    <p id="record-content" class="muted hidden">Los registros mensuales pueden descargarse cuando sea necesario.</p>
   </main>
   <script type="module" src="/records.js"></script>
 </body>

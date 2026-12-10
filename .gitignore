@@ -1,5 +1,7 @@
 ﻿node_modules/
 data/
+registros/
+docs/Pesada Manuales/
 *.log
 .env
 .env.*

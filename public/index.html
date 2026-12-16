@@ -28,12 +28,21 @@
         <div class="work-main">
           <section class="current-step" aria-live="polite"><div class="step-kicker">PESAR AHORA</div><h3 id="step"></h3><p id="target"></p><div class="weight-progress" aria-label="Avance del peso"><div class="progress-header"><strong>Rango</strong><span id="progress-value"></span></div><div class="progress-track"><div id="progress-safe-range" class="progress-safe-range"></div><div id="progress-fill" class="progress-fill"></div><span id="progress-min-marker" class="progress-marker min-marker"></span><span id="progress-max-marker" class="progress-marker max-marker"></span></div><div class="progress-range"><span id="progress-min"></span><span id="progress-max"></span></div></div><div id="signal" class="signal" role="status" aria-live="polite"></div></section>
           <div class="scale"><span>PESO ACTUAL</span><strong id="weight">0</strong><small>kg</small><p id="gross"></p><p id="hardware-live">Lectura HX711: esperando datos…</p></div>
-          <div class="actions main-actions"><button class="secondary" id="zero">Tarar recipiente</button><button id="record">OK · Registrar material</button></div>
+          <div class="material-note"><label for="material-note">Nota opcional</label><input id="material-note" maxlength="240" placeholder="Solo si necesitás dejar una observación"></div><div class="actions main-actions"><button class="secondary" id="zero">Tarar recipiente</button><button id="record">OK · Registrar material</button></div>
         </div>
         <aside class="work-side"><div class="formula-heading"><div><h3>Pasos</h3></div><span id="progress-count" class="progress-count"></span></div><div id="recipe" class="recipe-list"></div><div class="registered"><h3>Registrados</h3><div id="entries" class="entries"></div></div></aside>
       </div>
       <div class="finish"><button class="secondary" id="finish">Finalizar formulación</button><button class="secondary" id="new">Elegir otra fórmula</button></div>
       <p id="work-error" class="error" role="alert"></p>
     </section>
-  </main><script type="module" src="/app.js"></script>
+  </main>
+  <div id="instruction-modal" class="instruction-modal hidden" role="dialog" aria-modal="true" aria-labelledby="instruction-title">
+    <div class="instruction-modal-card">
+      <p class="eyebrow">ANTES DE PESAR</p>
+      <h2 id="instruction-title">Instrucción para este material</h2>
+      <p id="instruction-text"></p>
+      <button id="confirm-instruction" type="button">Confirmar instrucción</button>
+    </div>
+  </div>
+  <script type="module" src="/app.js"></script>
 </body></html>

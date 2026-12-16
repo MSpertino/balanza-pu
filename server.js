@@ -1,5 +1,5 @@
 ﻿import http from 'node:http';
-import { appendFile, readFile, mkdir, readdir, writeFile, rename } from 'node:fs/promises';
+import { readFile, mkdir, readdir, writeFile, rename } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SerialPort } from 'serialport';
@@ -12,16 +12,31 @@ let state;
 try {
   state = JSON.parse(await readFile(dataFile, 'utf8'));
   if (state.version !== 1 || !Array.isArray(state.sessions) || !Number.isInteger(state.nextId)) throw new Error('Formato de datos inválido');
+  if (!Array.isArray(state.events)) state.events = [];
+  if (!Array.isArray(state.calibrations)) state.calibrations = [];
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
-  state = { version: 1, nextId: 1, sessions: [] };
+  state = { version: 1, nextId: 1, sessions: [], events: [], calibrations: [] };
 }
 const devicesFile = resolve(process.env.DEVICES_FILE || resolve(root, 'data/devices.json'));
 const formulasFile = resolve(process.env.FORMULAS_FILE || resolve(root, 'data/formulas.json'));
 const recordsDir = resolve(process.env.RECORDS_DIR || resolve(root, 'registros'));
+// Intervalo productivo: 30 días. Puede modificarse técnicamente mediante
+// CALIBRATION_INTERVAL_MINUTES si alguna vez hace falta probar otro período.
+const calibrationIntervalMinutes = Math.max(1, Number(process.env.CALIBRATION_INTERVAL_MINUTES || 43200));
+async function appendEvent(event, { sessionId = null, operator = null, material = null, details = '' } = {}) {
+  const now = new Date();
+  const local = now.toLocaleString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires', hour12: false });
+  const day = local.slice(0, 10).replaceAll('-', '');
+  try {
+    await persist({ ...state, events: [...(state.events || []), { at: now.toISOString(), day, event, sessionId, operator, material, details }] });
+  } catch (error) {
+    console.error(`No se pudo guardar el evento ${event}: ${error.message}`);
+  }
+}
 try {
   const savedFormulas = JSON.parse(await readFile(formulasFile, 'utf8'));
-  if (Array.isArray(savedFormulas) && savedFormulas.length) setProducts(savedFormulas);
+  if (Array.isArray(savedFormulas) && savedFormulas.length) setProducts(savedFormulas.map(item => normalizeFormula({ ...item, version: item.version ?? 1, active: item.active !== false })));
 } catch (error) {
   if (error.code !== 'ENOENT') console.error(`No se pudieron cargar las fórmulas: ${error.message}`);
 }
@@ -201,6 +216,20 @@ function formatRecordKg(value) {
 function hasRecordKg(value) {
   return value != null && Number.isFinite(Number(value));
 }
+function recordBounds(entry) {
+  const tolerance = entry.toleranceMode === 'ABSOLUTE'
+    ? Number(entry.toleranceKg || 0)
+    : Number(entry.targetKg) * Number(entry.tolerancePct || 0) / 100;
+  return {
+    minKg: hasRecordKg(entry.minKg) ? Number(entry.minKg) : entry.toleranceDirection === 'UP_ONLY' ? Number(entry.targetKg) : Number(entry.targetKg) - tolerance,
+    maxKg: hasRecordKg(entry.maxKg) ? Number(entry.maxKg) : Number(entry.targetKg) + tolerance
+  };
+}
+function recordTareKg(session, entry) {
+  if (hasRecordKg(entry.tareBeforeKg) && Number(entry.tareBeforeKg) !== 0) return Number(entry.tareBeforeKg);
+  const tare = (session.tares || []).find(item => item.material === entry.material && hasRecordKg(item.tareKg));
+  return tare ? Number(tare.tareKg) : entry.tareBeforeKg;
+}
 function completionLines(session) {
   const finishedAt = session.finishedAt || new Date().toISOString();
   const lines = [
@@ -211,6 +240,7 @@ function completionLines(session) {
     `Fin: ${formatRecordDate(finishedAt)}`,
     `Operador: ${session.operator}`,
     `Fórmula SAP: ${session.productCode} · ${session.productName}`,
+    `Versión de fórmula: ${session.formulaVersion ?? 1}`,
     `Poliol cargado: ${formatRecordKg(session.polyolKg)}`,
     '',
     'MATERIALES:',
@@ -225,31 +255,29 @@ function completionLines(session) {
   const insertAt = lines.findIndex(line => line === '');
   lines.splice(insertAt, 0, ...isocyanateLines.filter(([, value]) => hasRecordKg(value)).map(([label, value]) => `${label}: ${formatRecordKg(value)}`));
   for (const entry of session.entries) {
-    const minimum = entry.targetKg * (1 - entry.tolerancePct / 100);
-    const maximum = entry.targetKg * (1 + entry.tolerancePct / 100);
+    const { minKg: minimum, maxKg: maximum } = recordBounds(entry);
     lines.push(`  ${String(entry.name || entry.material).toUpperCase()}`);
+    if (entry.instruction) lines.push(`  Instrucción previa: ${entry.instruction} | Confirmada: ${formatRecordDate(entry.instructionConfirmedAt)}`);
+    if (entry.note) lines.push(`  Nota: ${entry.note}`);
     lines.push(`  Objetivo: ${formatRecordKg(entry.targetKg)} | Rango: ${formatRecordKg(minimum)} a ${formatRecordKg(maximum)}`);
-    lines.push(`  Real: ${formatRecordKg(entry.weightKg)} | Tara: ${formatRecordKg(entry.tareBeforeKg)} | Resultado: ${entry.voidedAt ? 'ANULADO' : 'OK'} | Registrado: ${formatRecordDate(entry.recordedAt)}`);
+    lines.push(`  Real: ${formatRecordKg(entry.weightKg)} | Tara: ${formatRecordKg(recordTareKg(session, entry))} | Resultado: ${entry.voidedAt ? 'ANULADO' : 'OK'} | Registrado: ${formatRecordDate(entry.recordedAt)}`);
   }
   return lines;
 }
-async function appendCompletionRecord(session) {
-  const finishedAt = session.finishedAt || new Date().toISOString();
-  const monthFile = resolve(recordsDir, `${finishedAt.slice(0, 7)}.txt`);
-  const lines = completionLines(session);
-  await mkdir(recordsDir, { recursive: true });
-  let existing = '';
-  try { existing = await readFile(monthFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  if (existing.includes(`FORMULACIÓN ${session.id}`) || existing.includes(`FORMULACION ${session.id}`)) return false;
-  await appendFile(monthFile, `${lines.join('\n')}\n\n`, 'utf8');
-  return true;
+function monthlyRecordText(month) {
+  return state.sessions
+    .filter(session => session.status === 'FINALIZADA' && session.finishedAt?.startsWith(month))
+    .sort((a, b) => Date.parse(a.finishedAt) - Date.parse(b.finishedAt))
+    .flatMap(session => completionLines(session).concat(['']))
+    .join('\n');
 }
-async function backfillCompletionRecords() {
-  await mkdir(recordsDir, { recursive: true });
-  const sessions = state.sessions
-    .filter(item => item.status === 'FINALIZADA' && item.finishedAt)
-    .sort((a, b) => Date.parse(a.finishedAt) - Date.parse(b.finishedAt));
-  for (const session of sessions) await appendCompletionRecord(session);
+function eventText(day) {
+  return (state.events || [])
+    .filter(item => item.day === day)
+    .map(item => [
+      formatRecordDate(item.at), item.event, item.sessionId, item.operator, item.material, item.details
+    ].filter(value => value != null && String(value).trim() !== '').join(' | '))
+    .join('\n') + ((state.events || []).some(item => item.day === day) ? '\n' : '');
 }
 function normalizeFormula(input) {
   const code = String(input.code || '').trim().toUpperCase();
@@ -260,7 +288,11 @@ function normalizeFormula(input) {
     material: String(item.material || '').trim().toUpperCase(),
     name: String(item.name || '').trim(),
     referenceKg: Number(item.referenceKg),
-    tolerancePct: Number(item.tolerancePct)
+    tolerancePct: Number(item.tolerancePct ?? 2),
+    toleranceMode: item.toleranceMode === 'ABSOLUTE' ? 'ABSOLUTE' : 'PERCENT',
+    toleranceKg: Number(item.toleranceKg ?? 0),
+    toleranceDirection: item.toleranceDirection === 'UP_ONLY' ? 'UP_ONLY' : 'BOTH',
+    instruction: String(item.instruction || '').trim()
   })) : [];
   if (!/^[A-Z0-9_-]{2,32}$/.test(code)) throw new Error('El código SAP debe tener entre 2 y 32 caracteres válidos.');
   if (!name) throw new Error('Ingresá el nombre de la fórmula.');
@@ -270,9 +302,11 @@ function normalizeFormula(input) {
   formula.forEach((item, index) => {
     if (!item.material || !item.name) throw new Error(`Completá el material ${index + 1}.`);
     if (!Number.isFinite(item.referenceKg) || item.referenceKg <= 0) throw new Error(`La cantidad del material ${index + 1} debe ser mayor que 0.`);
-    if (!Number.isFinite(item.tolerancePct) || item.tolerancePct < 0 || item.tolerancePct > 100) throw new Error(`La tolerancia del material ${index + 1} debe estar entre 0 y 100%.`);
+    if (item.toleranceMode === 'PERCENT' && (!Number.isFinite(item.tolerancePct) || item.tolerancePct < 0 || item.tolerancePct > 100)) throw new Error(`La tolerancia del material ${index + 1} debe estar entre 0 y 100%.`);
+    if (item.toleranceMode === 'ABSOLUTE' && (!Number.isFinite(item.toleranceKg) || item.toleranceKg < 0)) throw new Error(`La tolerancia absoluta del material ${index + 1} debe ser mayor o igual que 0.`);
   });
-  return { code, name, referencePolyolKg, referenceIsocyanateKg, formula };
+  const version = Number.isInteger(Number(input.version)) && Number(input.version) > 0 ? Number(input.version) : 1;
+  return { code, name, referencePolyolKg, referenceIsocyanateKg, version, active: input.active !== false, formula };
 }
 function deviceView(device) {
   const lastSeenMs = device.lastSeenAt ? Date.now() - Date.parse(device.lastSeenAt) : Infinity;
@@ -299,10 +333,23 @@ function csvCell(value) {
   if (/^[=+@-]/.test(text)) text = `'${text}`;
   return `"${text.replaceAll('"', '""')}"`;
 }
+function displayHeader(value) {
+  return String(value).split('_').map(word => word ? word[0].toUpperCase() + word.slice(1) : word).join(' ');
+}
 function exportRows(sessions) {
-  const rows = [['formulacion', 'inicio', 'fin', 'operador', 'producto_sap', 'poliol_cargado_kg', 'isocianato_referencia_kg', 'isocianato_sugerido_kg', 'isocianato_cargado_kg', 'isocianato_diferencia_kg', 'material', 'peso_kg', 'objetivo_kg', 'minimo_kg', 'maximo_kg', 'tara_kg', 'resultado', 'fecha', 'estado']];
-  for (const s of sessions) for (const e of s.entries) rows.push([s.id, s.startedAt, s.finishedAt || '', s.operator, s.productCode, s.polyolKg, s.isocyanateReferenceKg ?? '', s.isocyanateSuggestedKg ?? '', s.isocyanateKg ?? '', s.isocyanateDifferenceKg ?? '', e.material, e.weightKg, e.targetKg, e.targetKg * (1 - e.tolerancePct / 100), e.targetKg * (1 + e.tolerancePct / 100), e.tareBeforeKg, e.voidedAt ? 'ANULADO' : 'OK', e.recordedAt, s.status]);
+  const rows = [['formulacion', 'inicio', 'fin', 'operador', 'producto_sap', 'version_formula', 'poliol_cargado_kg', 'isocianato_referencia_kg', 'isocianato_sugerido_kg', 'isocianato_cargado_kg', 'isocianato_diferencia_kg', 'material', 'nota', 'peso_kg', 'objetivo_kg', 'minimo_kg', 'maximo_kg', 'tara_kg', 'resultado', 'fecha', 'estado']];
+  for (const s of sessions) for (const e of s.entries) {
+    const bounds = recordBounds(e);
+    rows.push([s.id, s.startedAt, s.finishedAt || '', s.operator, s.productCode, s.formulaVersion ?? 1, s.polyolKg, s.isocyanateReferenceKg ?? '', s.isocyanateSuggestedKg ?? '', s.isocyanateKg ?? '', s.isocyanateDifferenceKg ?? '', e.material, e.note ?? '', e.weightKg, e.targetKg, bounds.minKg, bounds.maxKg, recordTareKg(s, e), e.voidedAt ? 'ANULADO' : 'OK', e.recordedAt, s.status]);
+  }
   return rows;
+}
+function htmlCell(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+}
+function formattedSpreadsheet(rows) {
+  const [headers, ...data] = rows;
+  return `<!doctype html><html><head><meta charset="utf-8"><style>table{border-collapse:collapse;border:3px solid #000}th,td{border:1px solid #000;padding:6px 8px;white-space:nowrap}th{font-weight:700;background:#e7eee9}</style></head><body><table><thead><tr>${headers.map(header => `<th>${htmlCell(displayHeader(header))}</th>`).join('')}</tr></thead><tbody>${data.map(row => `<tr>${row.map(value => `<td>${htmlCell(value)}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`;
 }
 async function api(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/devices') return json(res, 200, deviceState.devices.map(deviceView));
@@ -338,10 +385,20 @@ async function api(req, res, pathname) {
     calibrationInProgress = true;
     try {
       await sendSerialCommand('T');
-      if (!await waitForSerialEvent('tare_done', { at: requestedAt, sequence: eventSequence })) return json(res, 409, { error: 'La balanza no confirmó la tara.' });
+      if (!await waitForSerialEvent('tare_done', { at: requestedAt, sequence: eventSequence })) {
+        await appendEvent('TARA_ERROR', { details: 'Sin confirmación del dispositivo' });
+        return json(res, 409, { error: 'La balanza no confirmó la tara.' });
+      }
+      await appendEvent('TARA', { details: 'Tara de calibración confirmada' });
       return json(res, 200, { ok: true, message: 'Tara completada.' });
     } catch (error) { return json(res, 409, { error: error.message }); }
     finally { calibrationInProgress = false; }
+  }
+  if (req.method === 'GET' && pathname === '/api/calibration/status') {
+    const history = [...(state.calibrations || [])].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    const last = history[0] || null;
+    const minutesSince = last ? Math.max(0, Math.floor((Date.now() - Date.parse(last.at)) / 60000)) : null;
+    return json(res, 200, { intervalMinutes: calibrationIntervalMinutes, last, minutesSince, due: !last || minutesSince >= calibrationIntervalMinutes, history });
   }
   if (req.method === 'POST' && pathname === '/api/calibration/calibrate') {
     const input = await body(req);
@@ -358,9 +415,15 @@ async function api(req, res, pathname) {
       // lectura calibrada posterior al comando, el resultado es exitoso.
       if (!event) {
         const device = ensureLocalDevice();
-        if (device.lastEvent === 'calibration_saved' && device.latest?.calibrated) event = 'calibration_saved';
+        const calibrationWasSaved = (device.eventHistory || []).some(item => item.event === 'calibration_saved' && (item.sequence > eventSequence || Date.parse(item.at) >= Date.parse(requestedAt)));
+        if (calibrationWasSaved) event = 'calibration_saved';
       }
-      if (event === 'calibration_saved') return json(res, 200, { ok: true, message: 'Calibración guardada.' });
+      if (event === 'calibration_saved') {
+        const calibration = { at: new Date().toISOString(), grams, factor: null };
+        await persist({ ...state, calibrations: [...(state.calibrations || []), calibration] });
+        await appendEvent('CALIBRACION', { details: `Peso patrón: ${grams} g | resultado: guardada` });
+        return json(res, 200, { ok: true, message: 'Calibración guardada.' });
+      }
       const messages = {
         calibration_active_but_not_saved: 'La calibración se aplicó, pero no se pudo guardar en la memoria del ESP32.',
         calibration_failed_no_signal: 'No se detectó diferencia de peso. Verificá que la masa esté colocada después de tarar.',
@@ -369,11 +432,12 @@ async function api(req, res, pathname) {
         operation_timeout: 'La balanza tardó demasiado. Verificá que el peso esté quieto.',
         invalid_reference_grams: 'El peso conocido ingresado no es válido.'
       };
+      await appendEvent('CALIBRACION_ERROR', { details: `Peso patrón: ${grams} g | resultado: ${event || 'sin confirmación'}` });
       return json(res, 409, { error: messages[event] || 'La balanza no confirmó la calibración. Revisá la conexión USB y reintentá.' });
     } catch (error) { return json(res, 409, { error: error.message }); }
     finally { calibrationInProgress = false; }
   }
-  if (req.method === 'GET' && pathname === '/api/products') return json(res, 200, products);
+  if (req.method === 'GET' && pathname === '/api/products') return json(res, 200, products.filter(item => item.active !== false));
   if (req.method === 'GET' && pathname === '/api/formulas') return json(res, 200, products);
   if (req.method === 'GET' && pathname === '/api/history') {
     const query = new URL(req.url, 'http://127.0.0.1').searchParams;
@@ -398,6 +462,7 @@ async function api(req, res, pathname) {
         id: session.id,
         formulaCode: session.productCode,
         formulaName: session.productName,
+        formulaVersion: session.formulaVersion ?? 1,
         operator: session.operator,
         startedAt: session.startedAt,
         finishedAt: session.finishedAt,
@@ -410,37 +475,72 @@ async function api(req, res, pathname) {
           name: entry.name,
           weightKg: entry.weightKg,
           targetKg: entry.targetKg,
-          minKg: entry.targetKg * (1 - entry.tolerancePct / 100),
-          maxKg: entry.targetKg * (1 + entry.tolerancePct / 100),
-          tareKg: entry.tareBeforeKg,
+          ...recordBounds(entry),
+          toleranceMode: entry.toleranceMode || 'PERCENT',
+          toleranceKg: entry.toleranceKg ?? 0,
+          toleranceDirection: entry.toleranceDirection || 'BOTH',
+          tareKg: recordTareKg(session, entry),
+          instruction: entry.instruction || null,
+          note: entry.note || null,
+          instructionConfirmedAt: entry.instructionConfirmedAt || null,
           result: 'OK'
         }))
       }));
     return json(res, 200, history);
   }
   if (req.method === 'GET' && pathname === '/api/records') {
+    const months = new Set(state.sessions.filter(session => session.status === 'FINALIZADA' && session.finishedAt).map(session => `${session.finishedAt.slice(0, 7)}.txt`));
     let files = [];
     try { files = await readdir(recordsDir); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    return json(res, 200, files.filter(file => /^\d{4}-\d{2}\.txt$/.test(file)).sort().reverse());
+    for (const file of files.filter(file => /^\d{4}-\d{2}\.txt$/.test(file))) months.add(file);
+    return json(res, 200, [...months].sort().reverse());
   }
-  const monthlyCsvMatch = pathname.match(/^\/api\/records\/(\d{4}-\d{2})\.csv$/);
-  if (req.method === 'GET' && monthlyCsvMatch) {
-    const month = monthlyCsvMatch[1];
+  const monthlyExcelMatch = pathname.match(/^\/api\/records\/(\d{4}-\d{2})\.xls$/);
+  if (req.method === 'GET' && monthlyExcelMatch) {
+    const month = monthlyExcelMatch[1];
     const sessions = state.sessions.filter(session => session.status === 'FINALIZADA' && session.finishedAt?.startsWith(month));
-    const rows = exportRows(sessions);
-    const download = new URL(req.url, 'http://localhost').searchParams.get('download') === '1';
-    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store', ...(download ? { 'Content-Disposition': `attachment; filename="${month}.csv"` } : {}) });
-    return res.end('\uFEFF' + rows.map(row => row.map(csvCell).join(';')).join('\r\n'));
+    const fileName = `${month}.xls`;
+    res.writeHead(200, { 'Content-Type': 'application/vnd.ms-excel; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="${fileName}"` });
+    return res.end(formattedSpreadsheet(exportRows(sessions)));
   }
   const recordMatch = pathname.match(/^\/api\/records\/(\d{4}-\d{2}\.txt)$/);
   if (req.method === 'GET' && recordMatch) {
-    try {
-      const content = await readFile(resolve(recordsDir, recordMatch[1]), 'utf8');
+    const fileName = recordMatch[1];
+    const month = fileName.slice(0, 7);
+    const generated = monthlyRecordText(month);
+    if (generated) {
       const download = new URL(req.url, 'http://localhost').searchParams.get('download') === '1';
-      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...(download ? { 'Content-Disposition': `attachment; filename="${recordMatch[1]}"` } : {}) });
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...(download ? { 'Content-Disposition': `attachment; filename="${fileName}"` } : {}) });
+      return res.end(generated);
+    }
+    try {
+      const content = await readFile(resolve(recordsDir, fileName), 'utf8');
+      const download = new URL(req.url, 'http://localhost').searchParams.get('download') === '1';
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...(download ? { 'Content-Disposition': `attachment; filename="${fileName}"` } : {}) });
       return res.end(content);
     } catch (error) {
       if (error.code === 'ENOENT') return json(res, 404, { error: 'Registro mensual inexistente.' });
+      throw error;
+    }
+  }
+  const eventMatch = pathname.match(/^\/api\/events\/(\d{8})\.txt$/);
+  if (req.method === 'GET' && eventMatch) {
+    const day = eventMatch[1];
+    const generated = eventText(day);
+    if (generated) {
+      const download = new URL(req.url, 'http://localhost').searchParams.get('download') === '1';
+      const fileName = `eventos-${day}.txt`;
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...(download ? { 'Content-Disposition': `attachment; filename="${fileName}"` } : {}) });
+      return res.end(generated);
+    }
+    try {
+      const fileName = `eventos-${day}.txt`;
+      const content = await readFile(resolve(recordsDir, fileName), 'utf8');
+      const download = new URL(req.url, 'http://localhost').searchParams.get('download') === '1';
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...(download ? { 'Content-Disposition': `attachment; filename="${fileName}"` } : {}) });
+      return res.end(content);
+    } catch (error) {
+      if (error.code === 'ENOENT') return json(res, 404, { error: 'No hay eventos para ese día.' });
       throw error;
     }
   }
@@ -448,15 +548,38 @@ async function api(req, res, pathname) {
   if (req.method === 'DELETE' && formulaMatch) {
     const code = decodeURIComponent(formulaMatch[1]).toUpperCase();
     if (!products.some(item => item.code === code)) return json(res, 404, { error: 'Fórmula inexistente.' });
-    const next = products.filter(item => item.code !== code);
+    const next = products.map(item => item.code === code ? { ...item, active: false } : item);
     await persistFormulas(next);
-    return json(res, 200, { deleted: code });
+    return json(res, 200, { deactivated: code });
+  }
+  const formulaStatusMatch = pathname.match(/^\/api\/formulas\/([^/]+)\/(\d+)\/status$/);
+  if (req.method === 'POST' && formulaStatusMatch) {
+    const code = decodeURIComponent(formulaStatusMatch[1]).toUpperCase();
+    const version = Number(formulaStatusMatch[2]);
+    const input = await body(req);
+    if (!products.some(item => item.code === code && item.version === version)) return json(res, 404, { error: 'Versión de fórmula inexistente.' });
+    const active = input.active !== false;
+    const next = products.map(item => item.code === code ? { ...item, active: active ? item.version === version : item.active && item.version !== version } : item);
+    await persistFormulas(next);
+    return json(res, 200, next.find(item => item.code === code && item.version === version));
   }
   if (req.method === 'POST' && pathname === '/api/formulas') {
-    const formula = normalizeFormula(await body(req));
-    const next = [...products.filter(item => item.code !== formula.code), formula].sort((a, b) => a.code.localeCompare(b.code));
-    await persistFormulas(next);
-    return json(res, 200, formula);
+    const input = await body(req);
+    const formula = normalizeFormula(input);
+    const versions = products.filter(item => item.code === formula.code);
+    const editingVersion = Number(input.editingVersion || input.version || 0);
+    const editing = versions.find(item => item.version === editingVersion) || versions.find(item => item.active !== false);
+    const used = editing && state.sessions.some(session => session.productCode === formula.code && (!session.formulaVersion || session.formulaVersion === editing.version));
+    const version = used ? Math.max(0, ...versions.map(item => item.version || 0)) + 1 : editing?.version || formula.version;
+    const saved = { ...formula, version, active: used ? true : editing?.active !== false };
+    const next = used
+      ? products.map(item => item.code === formula.code ? { ...item, active: false } : item)
+      : products.filter(item => !(item.code === formula.code && editing && item.version === editing.version));
+    const withActive = next;
+    withActive.push(saved);
+    withActive.sort((a, b) => a.code.localeCompare(b.code) || a.version - b.version);
+    await persistFormulas(withActive);
+    return json(res, 200, saved);
   }
   if (req.method === 'GET' && pathname === '/api/sessions') return json(res, 200, state.sessions.map(view));
   if (req.method === 'POST' && pathname === '/api/sessions') {
@@ -503,7 +626,7 @@ async function api(req, res, pathname) {
     syncLedProfile(sessionView);
     return json(res, 200, sessionView);
   }
-  const match = pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(simulate|zero|record|reset|finish))?$/);
+  const match = pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(simulate|zero|record|reset|finish|confirm-instruction))?$/);
   if (match) {
     const index = state.sessions.findIndex(s => s.id === match[1]);
     if (index < 0) return json(res, 404, { error: 'Formulación inexistente.' });
@@ -518,7 +641,16 @@ async function api(req, res, pathname) {
         return json(res, 409, { error: 'No se puede registrar: la lectura no proviene de la balanza USB.' });
       }
       const session = structuredClone(state.sessions[index]);
+      let physicalTareKg = null;
       if (match[2] === 'zero' && !allowSimulation) {
+        const latest = ensureLocalDevice().latest;
+        const latestAt = latest?.receivedAt ? Date.parse(latest.receivedAt) : 0;
+        if (latest?.weightKg != null && Number.isFinite(Number(latest.weightKg)) && Date.now() - latestAt <= 2000) {
+          // Una tara física no puede ser negativa. Si el HX711 todavía
+          // conserva un pequeño offset anterior, la primera tara se registra
+          // como cero en vez de guardar una tara negativa.
+          physicalTareKg = Math.max(0, Number(latest.weightKg));
+        }
         const requestedAt = new Date().toISOString();
         const eventSequence = ensureLocalDevice().eventSequence || 0;
         try {
@@ -549,11 +681,22 @@ async function api(req, res, pathname) {
           return json(res, 409, { error: error.message || 'No se pudo enviar la tara a la balanza USB.' });
         }
       }
-      action(session, match[2], await body(req));
+      const actionInput = await body(req);
+      action(session, match[2], actionInput);
+      if (match[2] === 'zero' && physicalTareKg != null) {
+        const tare = session.tares?.at(-1);
+        if (tare) tare.tareKg = physicalTareKg;
+      }
       const next = structuredClone(state);
       next.sessions[index] = session;
       await persist(next);
-      if (match[2] === 'finish') await appendCompletionRecord(session);
+      if (match[2] === 'zero') {
+        const tare = session.tares?.at(-1);
+        await appendEvent('TARA', { sessionId: session.id, operator: session.operator, material: tare?.material, details: `Tara: ${formatRecordKg(tare?.tareKg) || '0 kg'}` });
+      }
+      if (match[2] === 'reset') {
+        await appendEvent('ANULACION', { sessionId: session.id, operator: session.operator, material: actionInput.material, details: 'Aditivo reiniciado' });
+      }
       const sessionView = view(session);
       syncLedProfile(sessionView);
       return json(res, 200, sessionView);
@@ -562,30 +705,35 @@ async function api(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/export.csv') {
     const rows = exportRows(state.sessions);
     res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="pesadas.csv"' });
-    return res.end('\uFEFF' + rows.map(row => row.map(csvCell).join(';')).join('\r\n'));
+    return res.end('\uFEFF' + rows.map((row, index) => (index === 0 ? row.map(displayHeader) : row).map(csvCell).join(';')).join('\r\n'));
   }
   return json(res, 404, { error: 'Ruta no encontrada.' });
 }
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 let queue = Promise.resolve();
+async function handleRequest(req, res, url) {
+  try {
+    if (url.pathname.startsWith('/api/')) return await api(req, res, url.pathname);
+    const file = resolve(publicDir, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+    if (!file.startsWith(publicDir + sep)) return json(res, 403, { error: 'Acceso denegado.' });
+    let content;
+    try { content = await readFile(file); } catch { return json(res, 404, { error: 'Recurso no encontrado.' }); }
+    res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream' });
+    res.end(content);
+  } catch (error) {
+    if (error.code) console.error(error);
+    json(res, error.code ? 500 : 400, { error: error.code ? 'No se pudo guardar la operación. Revisá el servidor.' : error.message });
+  }
+}
+function canBypassQueue(req, url) {
+  return req.method === 'GET' && (url.pathname === '/api/devices' || /^\/api\/sessions\/[^/]+\/live$/.test(url.pathname));
+}
 const server = http.createServer((req, res) => {
-  queue = queue.then(async () => {
-    try {
-      const url = new URL(req.url, 'http://localhost');
-      if (url.pathname.startsWith('/api/')) return await api(req, res, url.pathname);
-      const file = resolve(publicDir, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
-      if (!file.startsWith(publicDir + sep)) return json(res, 403, { error: 'Acceso denegado.' });
-      let content;
-      try { content = await readFile(file); } catch { return json(res, 404, { error: 'Recurso no encontrado.' }); }
-      res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream' });
-      res.end(content);
-    } catch (error) {
-      if (error.code) console.error(error);
-      json(res, error.code ? 500 : 400, { error: error.code ? 'No se pudo guardar la operación. Revisá el servidor.' : error.message });
-    }
-  }).catch(console.error);
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); } catch { return json(res, 400, { error: 'URL inválida.' }); }
+  if (canBypassQueue(req, url)) return void handleRequest(req, res, url).catch(console.error);
+  queue = queue.then(() => handleRequest(req, res, url)).catch(console.error);
 });
 const host = process.env.HOST || '127.0.0.1';
-await backfillCompletionRecords();
 server.listen(Number(process.env.PORT || 3000), host, () => console.log(`Balanza local: http://${host}:${server.address().port}`));
 startLocalSerial();

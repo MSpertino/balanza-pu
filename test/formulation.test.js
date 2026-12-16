@@ -50,3 +50,25 @@ test('rechaza pesos inválidos y carga pendiente al cerrar', () => {
   weigh(s, 2.5); record(s); tare(s); weigh(s, 0.5); record(s); weigh(s, 0.1);
   assert.throws(() => action(s, 'finish'));
 });
+
+test('requiere confirmar la instrucción previa y registra su hora', () => {
+  const s = fresh();
+  s.recipe.formula[0].instruction = 'Agregar agua';
+  assert.equal(view(s).instructionConfirmed, false);
+  assert.throws(() => weigh(s, 2.5));
+  action(s, 'confirm-instruction');
+  assert.equal(view(s).instructionConfirmed, true);
+  assert.ok(s.instructionConfirmations[0].confirmedAt);
+  tare(s); weigh(s, 2.5); record(s);
+  assert.equal(s.entries[0].instruction, 'Agregar agua');
+  assert.equal(s.entries[0].instructionConfirmedAt, s.instructionConfirmations[0].confirmedAt);
+});
+test('admite tolerancia absoluta y solo hacia arriba', () => {
+  const s = fresh();
+  Object.assign(s.recipe.formula[0], { toleranceMode: 'ABSOLUTE', toleranceKg: 0.1, toleranceDirection: 'UP_ONLY' });
+  tare(s);
+  weigh(s, 2.499); assert.equal(view(s).signal, 'AMARILLO');
+  weigh(s, 2.5); assert.equal(view(s).signal, 'VERDE');
+  weigh(s, 2.6); assert.equal(view(s).signal, 'VERDE');
+  weigh(s, 2.601); assert.equal(view(s).signal, 'ROJO');
+});

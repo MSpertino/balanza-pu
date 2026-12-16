@@ -89,3 +89,56 @@ No uses ni modifiques `firmware-balanza/src-wifi` ni `docs/arquitectura-wifi.md`
 - **Confirmar con Lionel** el cableado de los pulsadores y de la tira de LEDs, y que GPIO22 y GPIO23 son DOUT y SCK.
 - **Actualizar la documentación** (etapas 4 y 5) con lo que surgió en la reunión.
 - **Fuera de alcance por ahora:** wifi, VM y la carpeta `firmware-balanza/src-wifi`.
+
+## 7. Estado de las mejoras inspiradas en los manuales Binsol
+
+Esta sección resume lo implementado en el proyecto. Los manuales se usaron únicamente como referencia funcional; no se copió su texto ni su diseño.
+
+### 1. Instrucciones previas por material — implementado
+
+- Cada material puede tener una instrucción previa, por ejemplo `Agregar agua lentamente`.
+- La instrucción aparece en un modal antes de iniciar la pesada.
+- El operador debe confirmarla antes de poder pesar.
+- La confirmación guarda fecha y hora dentro de la formulación y del registro.
+
+### 2. Tolerancias por material — implementado
+
+- Se admite tolerancia porcentual o absoluta en kg.
+- La dirección puede ser `ambos lados` o `solo hacia arriba`.
+- El comportamiento anterior se mantiene como valor predeterminado: tolerancia porcentual y ambos lados.
+- El rango visual se calcula según la configuración de cada material.
+
+### 3. Versiones y estado de fórmulas — implementado
+
+- Las fórmulas tienen versión y estado activa/inactiva.
+- Solo las versiones activas aparecen para iniciar una pesada.
+- Al editar una fórmula ya utilizada se crea una nueva versión y la anterior queda inactiva.
+- Cada formulación finalizada guarda la versión utilizada.
+- La pantalla de fórmulas permite filtrar activas, inactivas o todas, buscar y paginar.
+
+### 4. Nota opcional por material — implementado
+
+- El operador puede agregar una nota breve al material pesado.
+- La nota queda guardada en la formulación, el historial y el TXT descargable.
+
+### 5. Registro de eventos — implementado con almacenamiento local JSON
+
+- Se registran eventos de tara, reinicio/anulación y calibración.
+- Los eventos se guardan en `data/sessions.json` para no crear archivos TXT locales automáticamente.
+- Desde `Ver registros` se pueden descargar los eventos de un día cuando sea necesario.
+- El TXT mensual también se genera bajo demanda desde los datos guardados.
+
+### 6. Calibración y aviso de antigüedad — implementado
+
+- Cada calibración exitosa guarda fecha, hora y peso patrón.
+- El factor queda pendiente de informar hasta que el firmware lo exponga.
+- La pantalla `Calibrar balanza` muestra la última calibración y un aviso rojo cuando supera el intervalo configurado.
+- El intervalo productivo actual es de 30 días.
+- Puede cambiarse técnicamente con `CALIBRATION_INTERVAL_MINUTES`; no se modifica desde la pantalla del operador.
+- El aviso no bloquea el pesaje.
+
+### Verificación
+
+- `npm test` pasa correctamente.
+- El proyecto mantiene el alcance USB + PC local.
+- No se modificaron wifi, roles/login, importación de BOM SAP, gramos ni pulsadores como parte de estas mejoras.

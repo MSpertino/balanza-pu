@@ -13,15 +13,21 @@ export function setProducts(next) {
   products = structuredClone(next);
 }
 const check = (ok, message) => { if (!ok) throw new Error(message); };
+function toleranceBounds(step) {
+  const tolerance = step.toleranceMode === 'ABSOLUTE'
+    ? Number(step.toleranceKg || 0)
+    : Number(step.targetKg) * Number(step.tolerancePct || 0) / 100;
+  return { minKg: step.toleranceDirection === 'UP_ONLY' ? Number(step.targetKg) : Number(step.targetKg) - tolerance, maxKg: Number(step.targetKg) + tolerance };
+}
 export function createSession(input, id) {
-  const recipe = products.find(p => p.code === input.productCode);
+  const recipe = products.find(p => p.code === input.productCode && p.active !== false);
   check(recipe, 'Producto SAP inexistente.');
   check(typeof input.polyolKg === 'number' && Number.isFinite(input.polyolKg) && input.polyolKg > 0 && input.polyolKg <= 1000000, 'Ingresá los kg reales de poliol.');
   check(typeof input.isocyanateKg === 'number' && Number.isFinite(input.isocyanateKg) && input.isocyanateKg > 0 && input.isocyanateKg <= 1000000, 'Ingresá los kg reales de isocianato.');
   const isocyanateSuggestedKg = Number.isFinite(recipe.referenceIsocyanateKg) && recipe.referenceIsocyanateKg > 0
     ? recipe.referenceIsocyanateKg * input.polyolKg / recipe.referencePolyolKg
     : null;
-  return { id: `FORM-${String(id).padStart(5, '0')}`, productCode: recipe.code, productName: recipe.name,
+  return { id: `FORM-${String(id).padStart(5, '0')}`, productCode: recipe.code, productName: recipe.name, formulaVersion: recipe.version ?? 1,
     recipe: structuredClone(recipe), operator: String(input.operator || 'Operador demo'), status: 'INICIADA',
     startedAt: new Date().toISOString(), polyolKg: input.polyolKg,
     isocyanateReferenceKg: recipe.referenceIsocyanateKg ?? null,
@@ -29,12 +35,13 @@ export function createSession(input, id) {
     isocyanateDifferenceKg: isocyanateSuggestedKg == null ? null : input.isocyanateKg - isocyanateSuggestedKg,
     validations: [],
     simulatedWeightKg: 0, zeroOffsetKg: 0, needsTare: true, scaleStable: true,
-    scaleReceivedAt: new Date().toISOString(), scaleSource: 'SIMULATED', entries: [], tares: [], audit: [] };
+    scaleReceivedAt: new Date().toISOString(), scaleSource: 'SIMULATED', entries: [], tares: [], instructionConfirmations: [], audit: [] };
 }
 export function view(s) {
   const entries = s.entries.filter(e => !e.voidedAt);
-  const steps = s.recipe.formula.map(item => ({ ...item, targetKg: s.polyolKg * item.referenceKg / s.recipe.referencePolyolKg }));
+  const steps = s.recipe.formula.map((item, stepIndex) => ({ ...item, stepIndex, targetKg: s.polyolKg * item.referenceKg / s.recipe.referencePolyolKg }));
   const currentStep = steps[entries.length] || null;
+  const instructionConfirmed = !currentStep?.instruction || (s.instructionConfirmations || []).some(item => item.stepIndex === currentStep.stepIndex && item.material === currentStep.material);
   const rawNetWeightKg = s.simulatedWeightKg - s.zeroOffsetKg;
   const currentWeightKg = Math.max(0, rawNetWeightKg);
   const scaleSource = s.scaleSource || 'SIMULATED';
@@ -44,8 +51,7 @@ export function view(s) {
   let signal = 'COMPLETO', message = 'Todos los materiales están registrados.';
   let minKg = null, maxKg = null;
   if (currentStep) {
-    minKg = currentStep.targetKg * (1 - currentStep.tolerancePct / 100);
-    maxKg = currentStep.targetKg * (1 + currentStep.tolerancePct / 100);
+    ({ minKg, maxKg } = toleranceBounds(currentStep));
   }
   // La pantalla muestra los kilos con tres decimales. La validación usa ese
   // mismo valor visible para no rechazar, por ejemplo, 0,093 kg cuando el
@@ -69,7 +75,7 @@ export function view(s) {
     signal = 'AMARILLO';
     message = !scaleStable ? 'Esperando una lectura estable. No retires el material.' : 'Lectura vieja. Esperando datos actuales de la balanza.';
   }
-  return { ...s, currentWeightKg, displayedWeightKg, rawNetWeightKg, negativeReading, steps, currentStep, minKg, maxKg, signal, message,
+  return { ...s, currentWeightKg, displayedWeightKg, rawNetWeightKg, negativeReading, steps, currentStep, instructionConfirmed, minKg, maxKg, signal, message,
     scaleStable, scaleRecent, scaleAgeMs,
     canRecord: s.status === 'INICIADA' && !!currentStep && !s.needsTare && !negativeReading && signal === 'VERDE' && scaleStable && scaleRecent,
     canFinish: s.status === 'INICIADA' && !currentStep, canReset: s.status === 'INICIADA',
@@ -79,11 +85,17 @@ export function action(s, type, input = {}) {
   check(s.status === 'INICIADA', 'La formulación ya está finalizada.');
   const before = view(s), at = new Date().toISOString();
   if (type === 'simulate') {
+    check(before.instructionConfirmed, 'Primero confirmá la instrucción del material.');
     check(typeof input.weightKg === 'number' && Number.isFinite(input.weightKg) && input.weightKg >= 0 && input.weightKg <= 1000000, 'Ingresá una lectura válida entre 0 y 1000000 kg.');
     s.simulatedWeightKg = input.weightKg;
     s.scaleStable = true; s.scaleReceivedAt = at; s.scaleSource = 'SIMULATED';
+  } else if (type === 'confirm-instruction') {
+    check(before.currentStep?.instruction, 'Este material no tiene una instrucción previa para confirmar.');
+    if (!Array.isArray(s.instructionConfirmations)) s.instructionConfirmations = [];
+    if (!before.instructionConfirmed) s.instructionConfirmations.push({ stepIndex: before.currentStep.stepIndex, material: before.currentStep.material, confirmedAt: at });
   } else if (type === 'zero') {
     check(before.canZero, 'No hay un material pendiente para tarar.');
+    check(before.instructionConfirmed, 'Primero confirmá la instrucción del material.');
     const tareKg = s.simulatedWeightKg;
     s.zeroOffsetKg = tareKg;
     s.needsTare = false;
@@ -91,14 +103,21 @@ export function action(s, type, input = {}) {
     s.tares.push({ id: `T-${s.tares.length + 1}`, tareKg, recordedAt: at, material: before.currentStep?.material || null });
   } else if (type === 'record') {
     check(input.expectedMaterial === before.currentStep?.material, 'El paso cambió. Actualizá la pantalla antes de confirmar.');
+    check(before.instructionConfirmed, 'Primero confirmá la instrucción del material.');
     check(before.canRecord, before.currentStep ? 'Peso fuera de tolerancia: no se puede confirmar.' : 'Todos los materiales ya fueron registrados.');
     if (before.scaleSource === 'USB') {
       check(before.scaleStable, 'No se puede confirmar: la lectura todavía no está estable.');
       check(before.scaleRecent, 'No se puede confirmar: la lectura de la balanza quedó vieja.');
     }
-    s.entries.push({ id: `P-${s.entries.length + 1}`, material: before.currentStep.material, name: before.currentStep.name,
+    const instructionConfirmation = (s.instructionConfirmations || []).find(item => item.stepIndex === before.currentStep.stepIndex && item.material === before.currentStep.material);
+    const tareBeforeKg = s.tares?.at(-1)?.tareKg ?? s.zeroOffsetKg;
+    s.entries.push({ id: `P-${s.entries.length + 1}`, material: before.currentStep.material, name: before.currentStep.name, stepIndex: before.currentStep.stepIndex,
+      instruction: before.currentStep.instruction || null, instructionConfirmedAt: instructionConfirmation?.confirmedAt || null,
+      note: String(input.note || '').trim().slice(0, 240) || null,
       weightKg: before.currentWeightKg, targetKg: before.currentStep.targetKg, tolerancePct: before.currentStep.tolerancePct,
-      recordedAt: at, scaleKg: s.simulatedWeightKg, tareBeforeKg: s.zeroOffsetKg });
+      toleranceMode: before.currentStep.toleranceMode || 'PERCENT', toleranceKg: before.currentStep.toleranceKg || 0,
+      toleranceDirection: before.currentStep.toleranceDirection || 'BOTH', minKg: before.minKg, maxKg: before.maxKg,
+      recordedAt: at, scaleKg: s.simulatedWeightKg, tareBeforeKg });
     // Cada aditivo vive en un recipiente independiente. Al confirmar,
     // dejamos la balanza lista para que el siguiente empiece desde cero.
     s.simulatedWeightKg = 0;

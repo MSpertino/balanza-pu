@@ -18,7 +18,7 @@ async function request(url, options = {}) {
 function addMaterial(item = {}) {
   const row = document.createElement('div');
   row.className = 'material-row';
-  row.innerHTML = `<label>Código<input data-field="material" required value="${escape(item.material || '')}" placeholder="MAT-ADITIVO"></label><label>Nombre<input data-field="name" required value="${escape(item.name || '')}" placeholder="Aditivo A"></label><label>Cantidad ref. (kg)<input data-field="referenceKg" type="number" min="0.000001" step="any" required value="${item.referenceKg ?? ''}"></label><label>Tolerancia (%)<input data-field="tolerancePct" type="number" min="0" max="100" step="0.1" required value="${item.tolerancePct ?? 2}"></label><label>Instrucción previa (opcional)<input data-field="instruction" value="${escape(item.instruction || '')}" placeholder="Agregar agua"></label><button type="button" class="remove-material secondary" title="Quitar material">Quitar</button>`;
+  row.innerHTML = `<label>Nombre<input data-field="name" required value="${escape(item.name || '')}" placeholder="Aditivo A"></label><label>Cantidad ref. (kg)<input data-field="referenceKg" type="number" min="0.000001" step="any" required value="${item.referenceKg ?? ''}"></label><label>Tolerancia (%)<input data-field="tolerancePct" type="number" min="0" max="100" step="0.1" required value="${item.tolerancePct ?? 2}"></label><label>Instrucción previa (opcional)<input data-field="instruction" value="${escape(item.instruction || '')}" placeholder="Agregar agua"></label><button type="button" class="remove-material secondary" title="Quitar material">Quitar</button>`;
   row.insertAdjacentHTML('beforeend', `<label>Modo de tolerancia<select data-field="toleranceMode"><option value="PERCENT">Porcentual</option><option value="ABSOLUTE">Absoluta (kg)</option></select></label><label>Tolerancia absoluta (kg)<input data-field="toleranceKg" type="number" min="0" step="any" value="${item.toleranceKg ?? 0}"></label><label>DirecciÃ³n<select data-field="toleranceDirection"><option value="BOTH">Ambos lados</option><option value="UP_ONLY">Solo hacia arriba</option></select></label>`);
   row.querySelector('[data-field="toleranceMode"]').value = item.toleranceMode || 'PERCENT';
   row.querySelector('[data-field="tolerancePct"]').closest('label').remove();
@@ -48,7 +48,7 @@ function readMaterials() {
 function renderFormulaDetail(formula) {
   const detail = $('#formula-detail');
   if (!formula) { detail.innerHTML = '<p class="muted">No hay fórmulas guardadas.</p>'; return; }
-  detail.innerHTML = `<div class="formula-detail-head"><div><strong>${escape(formula.code)} · ${escape(formula.name)}</strong><p class="muted">Poliol de referencia: ${formula.referencePolyolKg} kg · Isocianato de referencia: ${formula.referenceIsocyanateKg ?? 'sin configurar'} kg · ${formula.formula.length} material${formula.formula.length === 1 ? '' : 'es'}</p></div><div class="formula-actions"><button type="button" class="secondary edit-formula">Editar</button><button type="button" class="secondary delete-formula">Eliminar</button></div></div><div>${formula.formula.map((item, index) => `<span class="formula-tag">${index + 1}. ${escape(item.name)} · ${item.referenceKg} kg · ±${item.tolerancePct}%</span>`).join('')}</div>`;
+  detail.innerHTML = `<div class="formula-detail-head"><div><strong>${escape(formula.name)}</strong><p class="muted">Poliol de referencia: ${formula.referencePolyolKg} kg · ${formula.formula.length} material${formula.formula.length === 1 ? '' : 'es'}</p></div><div class="formula-actions"><button type="button" class="secondary edit-formula">Editar</button><button type="button" class="secondary delete-formula">Eliminar</button></div></div><div>${formula.formula.map((item, index) => `<span class="formula-tag">${index + 1}. ${escape(item.name)} · ${item.referenceKg} kg · ±${item.tolerancePct}%</span>`).join('')}</div>`;
   detail.querySelector('.edit-formula').onclick = () => editFormula(formula);
   detail.querySelector('.delete-formula').onclick = () => deleteFormula(formula.code);
 }
@@ -56,13 +56,13 @@ function renderFormulaCards() {
   const detail = $('#formula-detail');
   const query = ($('#formula-search')?.value || '').trim().toUpperCase();
   const status = $('#formula-status-filter')?.value || 'ACTIVE';
-  const visible = formulas.filter(formula => (status === 'ALL' || (status === 'ACTIVE' ? formula.active !== false : formula.active === false)) && [formula.code, formula.name, ...(formula.formula || []).flatMap(item => [item.material, item.name])].join(' ').toUpperCase().includes(query));
+  const visible = formulas.filter(formula => (status === 'ALL' || (status === 'ACTIVE' ? formula.active !== false : formula.active === false)) && [formula.name, ...(formula.formula || []).flatMap(item => [item.material, item.name])].join(' ').toUpperCase().includes(query));
   const totalPages = Math.max(1, Math.ceil(visible.length / formulaPageSize));
   formulaPage = Math.min(formulaPage, totalPages);
   const pageItems = visible.slice((formulaPage - 1) * formulaPageSize, formulaPage * formulaPageSize);
   visible.splice(0, visible.length, ...pageItems);
   if (!visible.length) { detail.innerHTML = '<p class="muted">No se encontraron fórmulas.</p>'; return; }
-  detail.innerHTML = visible.map(formula => `<article class="formula-item"><div class="formula-detail-head"><div><strong>${escape(formula.code)} · ${escape(formula.name)}</strong><p class="muted">Poliol de referencia: ${formula.referencePolyolKg} kg · Isocianato de referencia: ${formula.referenceIsocyanateKg ?? 'sin configurar'} kg · ${formula.formula.length} material${formula.formula.length === 1 ? '' : 'es'}</p></div><div class="formula-actions"><button type="button" class="secondary edit-formula" data-code="${escape(formula.code)}">Editar</button><button type="button" class="secondary delete-formula" data-code="${escape(formula.code)}">Eliminar</button></div></div><div>${formula.formula.map((item, index) => `<span class="formula-tag">${index + 1}. ${escape(item.name)} · ${item.referenceKg} kg</span>`).join('')}</div></article>`).join('');
+  detail.innerHTML = visible.map(formula => `<article class="formula-item"><div class="formula-detail-head"><div><strong>${escape(formula.name)}</strong><p class="muted">Poliol de referencia: ${formula.referencePolyolKg} kg · ${formula.formula.length} material${formula.formula.length === 1 ? '' : 'es'}</p></div><div class="formula-actions"><button type="button" class="secondary edit-formula" data-code="${escape(formula.code)}">Editar</button><button type="button" class="secondary delete-formula" data-code="${escape(formula.code)}">Eliminar</button></div></div><div>${formula.formula.map((item, index) => `<span class="formula-tag">${index + 1}. ${escape(item.name)} · ${item.referenceKg} kg</span>`).join('')}</div></article>`).join('');
   $('#formula-page').textContent = `PÃ¡gina ${formulaPage} de ${totalPages}`;
   $('#formula-previous').disabled = formulaPage <= 1;
   $('#formula-next').disabled = formulaPage >= totalPages;
@@ -104,7 +104,7 @@ function askDelete(code) {
   });
 }
 function editFormula(formula) {
-  editingCode = formula.code; editingVersion = formula.version ?? 1; $('#code').value = formula.code; $('#code').disabled = true; $('#name').value = formula.name; $('#reference-polyol').value = formula.referencePolyolKg; $('#reference-isocyanate').value = formula.referenceIsocyanateKg ?? ''; $('#materials').replaceChildren(); formula.formula.forEach(addMaterial); $('#cancel-edit').classList.remove('hidden'); window.scrollTo({ top: 0, behavior: 'smooth' });
+  editingCode = formula.code; editingVersion = formula.version ?? 1; $('#name').value = formula.name; $('#reference-polyol').value = formula.referencePolyolKg; $('#materials').replaceChildren(); formula.formula.forEach(addMaterial); $('#cancel-edit').classList.remove('hidden'); window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 async function setFormulaActive(formula) {
   try { await request(`/api/formulas/${encodeURIComponent(formula.code)}/${formula.version ?? 1}/status`, { method: 'POST', body: JSON.stringify({ active: formula.active === false }) }); await load(); }
@@ -115,11 +115,11 @@ async function deleteFormula(code) {
   try { await request(`/api/formulas/${encodeURIComponent(code)}`, { method: 'DELETE' }); await load(); }
   catch (error) { $('#formula-error').textContent = error.message; }
 }
-function resetForm() { editingCode = null; editingVersion = null; $('#formula-form').reset(); $('#code').disabled = false; $('#reference-polyol').value = 190; $('#reference-isocyanate').value = ''; $('#materials').replaceChildren(); addMaterial(); $('#cancel-edit').classList.add('hidden'); }
+function resetForm() { editingCode = null; editingVersion = null; $('#formula-form').reset(); $('#reference-polyol').value = 190; $('#materials').replaceChildren(); addMaterial(); $('#cancel-edit').classList.add('hidden'); }
 $('#cancel-edit').onclick = resetForm;
 $('#formula-form').onsubmit = async event => {
   event.preventDefault(); $('#formula-error').textContent = '';
-  try { await request('/api/formulas', { method: 'POST', body: JSON.stringify({ code: $('#code').value, name: $('#name').value, editingVersion, referencePolyolKg: Number($('#reference-polyol').value), referenceIsocyanateKg: Number($('#reference-isocyanate').value), formula: readMaterials() }) }); resetForm(); await load(); }
+  try { await request('/api/formulas', { method: 'POST', body: JSON.stringify({ code: editingCode || '', name: $('#name').value, editingVersion, referencePolyolKg: Number($('#reference-polyol').value), formula: readMaterials() }) }); resetForm(); await load(); }
   catch (error) { $('#formula-error').textContent = error.message; }
 };
 addMaterial(); load().catch(error => { $('#formula-error').textContent = error.message; });

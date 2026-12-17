@@ -15,7 +15,6 @@
         <div class="setup-grid">
           <label for="operator">Operador<select id="operator"><option value="">Seleccioná un operador</option><option value="Luciano">Luciano</option></select></label>
           <label for="polyol">Poliol cargado (kg)<input id="polyol" type="number" min="0.001" max="1000000" step="any" value="190"><span class="chips compact-chips"><button class="chip" data-polyol="190">190 kg</button><button class="chip" data-polyol="95">95 kg</button><button class="chip" data-polyol="47.5">47,5 kg</button></span></label>
-          <label for="isocyanate">Isocianato cargado (kg)<input id="isocyanate" type="number" min="0.001" max="1000000" step="any" required><small id="isocyanate-suggestion" class="field-hint">Elegí una fórmula para calcular el valor sugerido.</small></label>
         </div>
         <input id="product" type="hidden" value="">
         <div class="start-row"><button id="start">Comenzar a pesar</button></div>
@@ -24,15 +23,16 @@
     </section>
     <section class="card hidden" id="work-card">
       <div class="work-head"><div><h2 id="product-name"></h2><p id="session-id" class="muted"></p></div><span id="status" class="status"></span></div>
+      <section id="material-selector" class="material-selector" aria-live="polite"><p class="step-kicker">PRÓXIMO PASO</p><h2>Seleccioná el material que deseas pesar</h2><p class="material-selector-help">Elegí un material para abrir su pantalla de pesaje.</p><div id="material-selector-list" class="material-selector-list"></div></section>
       <div class="work-layout">
         <div class="work-main">
           <section class="current-step" aria-live="polite"><div class="step-kicker">PESAR AHORA</div><h3 id="step"></h3><p id="target"></p><div class="weight-progress" aria-label="Avance del peso"><div class="progress-header"><strong>Rango</strong><span id="progress-value"></span></div><div class="progress-track"><div id="progress-safe-range" class="progress-safe-range"></div><div id="progress-fill" class="progress-fill"></div><span id="progress-min-marker" class="progress-marker min-marker"></span><span id="progress-max-marker" class="progress-marker max-marker"></span></div><div class="progress-range"><span id="progress-min"></span><span id="progress-max"></span></div></div><div id="signal" class="signal" role="status" aria-live="polite"></div></section>
           <div class="scale"><span>PESO ACTUAL</span><strong id="weight">0</strong><small>kg</small><p id="gross"></p><p id="hardware-live">Lectura HX711: esperando datos…</p></div>
           <div class="material-note"><label for="material-note">Nota opcional</label><input id="material-note" maxlength="240" placeholder="Solo si necesitás dejar una observación"></div><div class="actions main-actions"><button class="secondary" id="zero">Tarar recipiente</button><button id="record">OK · Registrar material</button></div>
         </div>
-        <aside class="work-side"><div class="formula-heading"><div><h3>Pasos</h3></div><span id="progress-count" class="progress-count"></span></div><div id="recipe" class="recipe-list"></div><div class="registered"><h3>Registrados</h3><div id="entries" class="entries"></div></div></aside>
+        <aside class="work-side"><div class="formula-heading"><div><h3>Materiales</h3><small class="muted">Eleg&iacute; qu&eacute; material pesar</small></div><span id="progress-count" class="progress-count"></span></div><div id="recipe" class="recipe-list"></div><div class="registered"><h3>Registrados</h3><div id="entries" class="entries"></div></div></aside>
       </div>
-      <div class="finish"><button class="secondary" id="finish">Finalizar formulación</button><button class="secondary" id="new">Elegir otra fórmula</button></div>
+      <div class="finish"><button class="secondary" id="finish">Finalizar formulación</button><button class="secondary" id="new">Elegir otra fórmula</button><button class="secondary hidden" id="back-materials">Volver a la selección de materiales</button></div>
       <p id="work-error" class="error" role="alert"></p>
     </section>
   </main>

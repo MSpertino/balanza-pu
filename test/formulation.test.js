@@ -1,19 +1,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSession, view, action } from '../src/formulation.js';
-const input = { productCode: 'SAP-001', polyolKg: 190, isocyanateKg: 190 };
-const fresh = () => createSession(input, 1);
+const input = { productCode: 'SAP-001', polyolKg: 190 };
+const fresh = () => {
+  const session = createSession(input, 1);
+  action(session, 'select-material', { stepIndex: 0 });
+  return session;
+};
 const weigh = (s, weightKg) => action(s, 'simulate', { weightKg });
-const tare = s => action(s, 'zero');
-const record = s => action(s, 'record', { expectedMaterial: view(s).currentStep?.material });
+const selectNext = s => {
+  if (!view(s).currentStep) {
+    const next = view(s).steps.find(step => !view(s).entries.some(entry => !entry.voidedAt && entry.stepIndex === step.stepIndex));
+    if (next) action(s, 'select-material', { stepIndex: next.stepIndex });
+  }
+};
+const tare = s => { selectNext(s); return action(s, 'zero'); };
+const record = s => { selectNext(s); return action(s, 'record', { expectedMaterial: view(s).currentStep?.material }); };
 
 test('polioI manual, validaciones y proporción sin redondear', () => {
   assert.throws(() => createSession({ ...input, polyolKg: 0 }, 1));
-  assert.throws(() => createSession({ ...input, isocyanateKg: 0 }, 1));
   const s = createSession({ ...input, polyolKg: 142 }, 1);
+  action(s, 'select-material', { stepIndex: 0 });
   assert.equal(view(s).currentStep.targetKg, 142 * 2.5 / 190);
-  assert.equal(s.isocyanateSuggestedKg, 142 / 190 * 190);
-  assert.equal(s.isocyanateDifferenceKg, 48);
+  assert.equal(s.isocyanateKg, undefined);
   assert.equal(s.validations.length, 0);
 });
 test('amarillo y rojo bloquean OK; la tara no bloquea por rango; límites inclusivos', () => {
@@ -28,7 +37,7 @@ test('amarillo y rojo bloquean OK; la tara no bloquea por rango; límites inclus
 });
 test('cada aditivo parte de cero y evita confirmación duplicada', () => {
   const s = fresh(); assert.throws(() => action(s, 'finish')); assert.throws(() => record(s));
-  tare(s); weigh(s, 2.5); record(s); assert.equal(view(s).currentWeightKg, 0); assert.equal(view(s).currentStep.name, 'Aditivo A');
+  tare(s); weigh(s, 2.5); record(s); assert.equal(view(s).currentWeightKg, 0); assert.equal(view(s).currentStep, null);
   assert.equal(s.needsTare, true); assert.equal(s.tares.length, 1);
   assert.throws(() => action(s, 'record', { expectedMaterial: 'MAT-AGUA' }));
   tare(s); weigh(s, 0.5); record(s); assert.equal(view(s).currentWeightKg, 0); action(s, 'finish');
@@ -41,7 +50,7 @@ test('reinicio conserva otros aditivos e historial y requiere retiro físico', (
   assert.equal(s.entries.length, 1);
   tare(s); weigh(s, 0.5); record(s);
   action(s, 'reset', { material: 'MAT-ADITIVO' });
-  assert.ok(s.entries[1].voidedAt); assert.equal(view(s).currentStep.material, 'MAT-ADITIVO');
+  assert.ok(s.entries[1].voidedAt); assert.equal(view(s).currentStep, null);
   tare(s); weigh(s, 0.5); record(s); assert.equal(s.entries.length, 3);
   assert.equal(s.entries[0].voidedAt, undefined);
 });
@@ -71,4 +80,15 @@ test('admite tolerancia absoluta y solo hacia arriba', () => {
   weigh(s, 2.5); assert.equal(view(s).signal, 'VERDE');
   weigh(s, 2.6); assert.equal(view(s).signal, 'VERDE');
   weigh(s, 2.601); assert.equal(view(s).signal, 'ROJO');
+});
+test('permite seleccionar materiales fuera de orden desde la botonera', () => {
+  const s = fresh();
+  action(s, 'select-material', { stepIndex: 1 });
+  assert.equal(view(s).currentStep.material, 'MAT-ADITIVO');
+  tare(s); weigh(s, 0.5); record(s);
+  assert.equal(s.entries[0].stepIndex, 1);
+  assert.equal(view(s).currentStep, null);
+  action(s, 'select-material', { stepIndex: 0 });
+  tare(s); weigh(s, 2.5); record(s); action(s, 'finish');
+  assert.equal(s.status, 'FINALIZADA');
 });

@@ -1,10 +1,10 @@
 // Recetas ilustrativas: reemplazar por valores aprobados en planta.
 export let products = [
-  { code: 'SAP-001', name: 'PU demostración A', referencePolyolKg: 190, referenceIsocyanateKg: 190, formula: [
+  { code: 'SAP-001', name: 'PU demostración A', referencePolyolKg: 190, formula: [
     { material: 'MAT-AGUA', name: 'Agua', referenceKg: 2.5, tolerancePct: 2 },
     { material: 'MAT-ADITIVO', name: 'Aditivo A', referenceKg: 0.5, tolerancePct: 4 }
   ] },
-  { code: 'SAP-002', name: 'PU demostración B', referencePolyolKg: 190, referenceIsocyanateKg: 190, formula: [
+  { code: 'SAP-002', name: 'PU demostración B', referencePolyolKg: 190, formula: [
     { material: 'MAT-AGUA', name: 'Agua', referenceKg: 1.5, tolerancePct: 2 },
     { material: 'MAT-ADITIVO', name: 'Aditivo B', referenceKg: 0.5, tolerancePct: 3 }
   ] }
@@ -21,26 +21,22 @@ function toleranceBounds(step) {
 }
 export function createSession(input, id) {
   const recipe = products.find(p => p.code === input.productCode && p.active !== false);
-  check(recipe, 'Producto SAP inexistente.');
+  check(recipe, 'Fórmula inexistente.');
   check(typeof input.polyolKg === 'number' && Number.isFinite(input.polyolKg) && input.polyolKg > 0 && input.polyolKg <= 1000000, 'Ingresá los kg reales de poliol.');
-  check(typeof input.isocyanateKg === 'number' && Number.isFinite(input.isocyanateKg) && input.isocyanateKg > 0 && input.isocyanateKg <= 1000000, 'Ingresá los kg reales de isocianato.');
-  const isocyanateSuggestedKg = Number.isFinite(recipe.referenceIsocyanateKg) && recipe.referenceIsocyanateKg > 0
-    ? recipe.referenceIsocyanateKg * input.polyolKg / recipe.referencePolyolKg
-    : null;
   return { id: `FORM-${String(id).padStart(5, '0')}`, productCode: recipe.code, productName: recipe.name, formulaVersion: recipe.version ?? 1,
     recipe: structuredClone(recipe), operator: String(input.operator || 'Operador demo'), status: 'INICIADA',
     startedAt: new Date().toISOString(), polyolKg: input.polyolKg,
-    isocyanateReferenceKg: recipe.referenceIsocyanateKg ?? null,
-    isocyanateSuggestedKg, isocyanateKg: input.isocyanateKg,
-    isocyanateDifferenceKg: isocyanateSuggestedKg == null ? null : input.isocyanateKg - isocyanateSuggestedKg,
     validations: [],
     simulatedWeightKg: 0, zeroOffsetKg: 0, needsTare: true, scaleStable: true,
-    scaleReceivedAt: new Date().toISOString(), scaleSource: 'SIMULATED', entries: [], tares: [], instructionConfirmations: [], audit: [] };
+    scaleReceivedAt: new Date().toISOString(), scaleSource: 'SIMULATED', selectedStepIndex: null, entries: [], tares: [], instructionConfirmations: [], audit: [] };
 }
 export function view(s) {
   const entries = s.entries.filter(e => !e.voidedAt);
   const steps = s.recipe.formula.map((item, stepIndex) => ({ ...item, stepIndex, targetKg: s.polyolKg * item.referenceKg / s.recipe.referencePolyolKg }));
-  const currentStep = steps[entries.length] || null;
+  const completedSteps = new Set(entries.map(entry => entry.stepIndex));
+  const currentStep = Number.isInteger(s.selectedStepIndex)
+    ? steps.find(step => step.stepIndex === s.selectedStepIndex && !completedSteps.has(step.stepIndex)) || null
+    : null;
   const instructionConfirmed = !currentStep?.instruction || (s.instructionConfirmations || []).some(item => item.stepIndex === currentStep.stepIndex && item.material === currentStep.material);
   const rawNetWeightKg = s.simulatedWeightKg - s.zeroOffsetKg;
   const currentWeightKg = Math.max(0, rawNetWeightKg);
@@ -78,7 +74,7 @@ export function view(s) {
   return { ...s, currentWeightKg, displayedWeightKg, rawNetWeightKg, negativeReading, steps, currentStep, instructionConfirmed, minKg, maxKg, signal, message,
     scaleStable, scaleRecent, scaleAgeMs,
     canRecord: s.status === 'INICIADA' && !!currentStep && !s.needsTare && !negativeReading && signal === 'VERDE' && scaleStable && scaleRecent,
-    canFinish: s.status === 'INICIADA' && !currentStep, canReset: s.status === 'INICIADA',
+    canFinish: s.status === 'INICIADA' && completedSteps.size === steps.length, canReset: s.status === 'INICIADA',
     canZero: s.status === 'INICIADA' && !!currentStep };
 }
 export function action(s, type, input = {}) {
@@ -89,6 +85,16 @@ export function action(s, type, input = {}) {
     check(typeof input.weightKg === 'number' && Number.isFinite(input.weightKg) && input.weightKg >= 0 && input.weightKg <= 1000000, 'Ingresá una lectura válida entre 0 y 1000000 kg.');
     s.simulatedWeightKg = input.weightKg;
     s.scaleStable = true; s.scaleReceivedAt = at; s.scaleSource = 'SIMULATED';
+  } else if (type === 'select-material') {
+    const stepIndex = Number(input.stepIndex);
+    const selected = before.steps.find(step => step.stepIndex === stepIndex);
+    check(selected, 'Material inexistente.');
+    check(!before.entries.some(entry => !entry.voidedAt && entry.stepIndex === stepIndex), 'Este material ya fue registrado.');
+    check(before.needsTare || Math.abs(before.currentWeightKg) <= 0.000001, 'Retirá el material actual antes de cambiar de material.');
+    s.selectedStepIndex = stepIndex;
+  } else if (type === 'clear-selection') {
+    check(before.needsTare || Math.abs(before.currentWeightKg) <= 0.000001, 'Retirá el material actual antes de volver a la selección.');
+    s.selectedStepIndex = null;
   } else if (type === 'confirm-instruction') {
     check(before.currentStep?.instruction, 'Este material no tiene una instrucción previa para confirmar.');
     if (!Array.isArray(s.instructionConfirmations)) s.instructionConfirmations = [];
@@ -123,6 +129,7 @@ export function action(s, type, input = {}) {
     s.simulatedWeightKg = 0;
     s.zeroOffsetKg = 0;
     s.needsTare = true;
+    s.selectedStepIndex = null;
     s.scaleStable = true; s.scaleReceivedAt = at; s.scaleSource = 'SIMULATED';
   } else if (type === 'reset') {
     const last = s.entries.filter(e => !e.voidedAt).at(-1);

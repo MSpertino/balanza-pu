@@ -22,13 +22,8 @@ const date = value => value ? new Date(value).toLocaleString('es-AR') : '—';
 const kg = value => value == null || !Number.isFinite(Number(value)) ? '—' : `${Number(value).toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`;
 
 function renderDetail(item) {
-  const iso = [
-    ['Sugerido', item.isocyanateSuggestedKg],
-    ['Cargado', item.isocyanateKg],
-    ['Diferencia', item.isocyanateDifferenceKg]
-  ].filter(([, value]) => value != null).map(([label, value]) => `<span><strong>${label}:</strong> ${kg(value)}</span>`).join('');
   const materials = item.materials.map(material => `<li><strong>${escape(material.name)}</strong> · rango ${kg(material.minKg)} a ${kg(material.maxKg)} · real ${kg(material.weightKg)} · tara ${kg(material.tareKg)} · <strong>${escape(material.result)}</strong></li>`).join('');
-  return `<details><summary>Ver detalle</summary><div class="history-detail"><div><strong>Isocianato</strong><div class="history-detail-grid">${iso || '<span>Sin datos registrados</span>'}</div></div><div><strong>Materiales</strong><ul>${materials || '<li>Sin materiales registrados</li>'}</ul></div></div></details>`;
+  return `<details><summary>Ver detalle</summary><div class="history-detail"><div><strong>Materiales</strong><ul>${materials || '<li>Sin materiales registrados</li>'}</ul></div></div></details>`;
 }
 
 function updateEventDownload() {
@@ -44,7 +39,7 @@ function renderHistoryPage() {
   currentPage = Math.min(currentPage, totalPages);
   const start = (currentPage - 1) * pageSize;
   const pageItems = filteredHistory.slice(start, start + pageSize);
-  historyRows.innerHTML = pageItems.length ? pageItems.map(item => `<tr><td><strong>${escape(item.id)}</strong></td><td>${escape(date(item.finishedAt))}</td><td><strong>${escape(item.formulaName)}</strong><small>${escape(item.formulaCode)} · Versión ${item.formulaVersion ?? 1}</small></td><td>${escape(item.operator)}</td><td>${kg(item.polyolKg)}</td><td>${kg(item.isocyanateKg)}<small>Sugerido: ${kg(item.isocyanateSuggestedKg)}</small></td><td>${renderDetail(item)}</td></tr>`).join('') : '<tr><td colspan="7">No hay formulaciones que coincidan con los filtros.</td></tr>';
+  historyRows.innerHTML = pageItems.length ? pageItems.map(item => `<tr><td><strong>${escape(item.id)}</strong></td><td>${escape(date(item.finishedAt))}</td><td><strong>${escape(item.formulaName)}</strong><small>Versión ${item.formulaVersion ?? 1}</small></td><td>${escape(item.operator)}</td><td>${kg(item.polyolKg)}</td><td>${renderDetail(item)}</td></tr>`).join('') : '<tr><td colspan="6">No hay formulaciones que coincidan con los filtros.</td></tr>';
   pageStatus.textContent = `Página ${currentPage} de ${totalPages}`;
   previousPage.disabled = currentPage <= 1;
   nextPage.disabled = currentPage >= totalPages;

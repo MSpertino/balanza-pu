@@ -28,6 +28,7 @@ test('API bloquea exceso, conserva datos al reiniciar y serializa creaciones', a
     const sessions = await Promise.all([post('/api/sessions', input), post('/api/sessions', input)]).then(rs => Promise.all(rs.map(r => r.json())));
     assert.notEqual(sessions[0].id, sessions[1].id);
     const path = '/api/sessions/' + sessions[0].id;
+    await post(path + '/select-material', { stepIndex: 0 });
     await post(path + '/simulate', { weightKg: 9.9 });
     assert.equal((await post(path + '/record', { expectedMaterial: 'MAT-AGUA' })).status, 400);
     assert.equal((await post(path + '/zero', {})).status, 200);
@@ -79,9 +80,11 @@ test('el backfill es append-only, idempotente y conserva líneas manuales', asyn
     const post = (path, data) => fetch(url + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
     const session = await post('/api/sessions', { productCode: 'SAP-001', polyolKg: 190, isocyanateKg: 190 }).then(response => response.json());
     const path = `/api/sessions/${session.id}`;
+    await post(path + '/select-material', { stepIndex: 0 });
     await post(path + '/zero', {});
     await post(path + '/simulate', { weightKg: 2.5 });
     await post(path + '/record', { expectedMaterial: 'MAT-AGUA' });
+    await post(path + '/select-material', { stepIndex: 1 });
     await post(path + '/zero', {});
     await post(path + '/simulate', { weightKg: 0.5 });
     await post(path + '/record', { expectedMaterial: 'MAT-ADITIVO' });
@@ -142,9 +145,11 @@ test('guarda resumen mensual y amplía el CSV al finalizar', async () => {
     const post = (path, data) => fetch(url + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
     const created = await post('/api/sessions', { productCode: 'SAP-001', polyolKg: 190, isocyanateKg: 190 }).then(r => r.json());
     const path = `/api/sessions/${created.id}`;
+    await post(path + '/select-material', { stepIndex: 0 });
     await post(path + '/zero', {});
     await post(path + '/simulate', { weightKg: 2.5 });
     await post(path + '/record', { expectedMaterial: 'MAT-AGUA' });
+    await post(path + '/select-material', { stepIndex: 1 });
     await post(path + '/zero', {});
     await post(path + '/simulate', { weightKg: 0.5 });
     await post(path + '/record', { expectedMaterial: 'MAT-ADITIVO' });

@@ -15,10 +15,8 @@
         <h2>Nueva fórmula</h2>
         <form id="formula-form">
           <div class="form-grid">
-            <label>Código SAP<input id="code" required placeholder="SAP-003" maxlength="32"></label>
             <label>Nombre de fórmula<input id="name" required placeholder="PU línea 1"></label>
             <label>Poliol de referencia (kg)<input id="reference-polyol" type="number" min="0.001" step="any" value="190" required></label>
-            <label>Isocianato de referencia (kg)<input id="reference-isocyanate" type="number" min="0.001" step="any" required><small class="field-hint">Cantidad asociada a la referencia de poliol.</small></label>
           </div>
           <div class="formula-materials-head"><h3>Materiales</h3><button type="button" class="secondary" id="add-material">+ Agregar material</button></div>
           <div id="materials" class="materials"></div>
@@ -28,7 +26,7 @@
       </div>
     </section>
     <section class="card">
-      <label class="formula-search">Buscar fórmula<input id="formula-search" type="search" placeholder="Código, nombre o material"></label>
+      <label class="formula-search">Buscar fórmula<input id="formula-search" type="search" placeholder="Nombre o material"></label>
       <div class="formula-library-head"><h2>Fórmulas guardadas</h2><select id="formula-select" aria-label="Elegir fórmula"><option>Cargando…</option></select></div>
       <label class="formula-status-filter">Estado<select id="formula-status-filter"><option value="ACTIVE" selected>Activas</option><option value="INACTIVE">Inactivas</option><option value="ALL">Todas</option></select></label>
       <div id="formula-detail" class="formula-detail"></div>

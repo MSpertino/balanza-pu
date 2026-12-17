@@ -3,17 +3,6 @@ let session = null, busy = false, liveWeightKg = null, formulaOptions = [];
 let devicePoll, deviceRequestInFlight = false;
 const kg = value => value == null ? '—' : Number(value).toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 const toleranceLabel = step => step?.toleranceMode === 'ABSOLUTE' ? `±${kg(step.toleranceKg)} kg` : `±${Number(step?.tolerancePct ?? 0).toLocaleString('es-AR', { maximumFractionDigits: 1 })}%`;
-function updateIsocyanateSuggestion() {
-  const formula = formulaOptions.find(item => item.code === $('#product').value);
-  const polyolKg = Number($('#polyol').value);
-  const suggestion = formula && Number.isFinite(Number(formula.referenceIsocyanateKg)) && Number(formula.referenceIsocyanateKg) > 0 && Number.isFinite(polyolKg) && polyolKg > 0
-    ? Number(formula.referenceIsocyanateKg) * polyolKg / Number(formula.referencePolyolKg)
-    : null;
-  $('#isocyanate-suggestion').textContent = suggestion == null
-    ? 'La fórmula todavía no tiene referencia de isocianato configurada.'
-    : `Sugerido por proporción: ${kg(suggestion)} kg. Podés editarlo si la carga real es diferente.`;
-  if (suggestion != null && !$('#isocyanate').dataset.edited) $('#isocyanate').value = String(Number(suggestion.toFixed(6)));
-}
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 function updateWeightProgress(s) {
   const fill = $('#progress-fill');
@@ -71,6 +60,12 @@ function render() {
   $('#work-card').classList.toggle('hidden', !session);
   if (!session) return;
   const s = session;
+  const selectingMaterial = !s.currentStep && s.selectedStepIndex == null;
+  $('#material-selector').classList.toggle('hidden', !selectingMaterial);
+  $('.work-layout').classList.toggle('hidden', selectingMaterial);
+  $('#finish').classList.toggle('hidden', !selectingMaterial);
+  $('#new').classList.toggle('hidden', !selectingMaterial);
+  $('#back-materials').classList.toggle('hidden', selectingMaterial);
   $('#weight').textContent = kg(s.currentWeightKg);
   $('#product-name').textContent = s.productName;
   $('#session-id').textContent = `${s.id} · ${s.operator}`;
@@ -89,15 +84,26 @@ function render() {
   $('#record').disabled = busy || !s.canRecord || !s.instructionConfirmed;
   $('#finish').disabled = busy || !s.canFinish;
   $('#zero').disabled = busy || !s.canZero || !s.instructionConfirmed;
-  const completed = new Set(s.entries.filter(e => !e.voidedAt).map(e => e.material));
-  const currentIndex = s.currentStep ? s.steps.findIndex(step => step.material === s.currentStep.material) : s.steps.length;
-  $('#progress-count').textContent = `${Math.min(currentIndex + 1, s.steps.length)} de ${s.steps.length}`;
+  const completed = new Set(s.entries.filter(e => !e.voidedAt).map(e => e.stepIndex));
+  $('#progress-count').textContent = `${completed.size} de ${s.steps.length} registrados`;
   $('#recipe').innerHTML = s.steps.map((step, index) => {
-    const isCurrent = s.currentStep?.material === step.material;
-    const isDone = completed.has(step.material) && !isCurrent;
+    const isCurrent = s.currentStep?.stepIndex === step.stepIndex;
+    const isDone = completed.has(step.stepIndex);
     const state = isCurrent ? '<span class="recipe-state">AHORA · COLOCÁ ESTE MATERIAL</span>' : isDone ? '<span class="recipe-state">LISTO</span>' : '';
-    return `<div class="recipe-row ${isCurrent ? 'current' : ''} ${isDone ? 'done' : ''}"><span class="recipe-number">${index + 1}</span><span class="recipe-name">${escape(step.name)}</span><span class="recipe-target">${step.targetKg == null ? 'Peso libre' : `${kg(step.targetKg)} kg<br>${toleranceLabel(step)}`}</span>${state}</div>`;
+    return `<button type="button" class="recipe-row recipe-choice ${isCurrent ? 'current' : ''} ${isDone ? 'done' : ''}" data-step-index="${step.stepIndex}" ${isDone || busy ? 'disabled' : ''}><span class="recipe-number">${index + 1}</span><span class="recipe-name">${escape(step.name)}</span><span class="recipe-target">${step.targetKg == null ? 'Peso libre' : `${kg(step.targetKg)} kg<br>${toleranceLabel(step)}`}</span>${state}</button>`;
   }).join('');
+  document.querySelectorAll('.recipe-choice:not(:disabled)').forEach(button => {
+    button.onclick = () => run(() => act('select-material', { stepIndex: Number(button.dataset.stepIndex) }));
+  });
+  $('#material-selector-list').innerHTML = selectingMaterial
+    ? s.steps.map((step, index) => {
+      const done = completed.has(step.stepIndex);
+      return `<button type="button" class="material-selector-choice" data-step-index="${step.stepIndex}" ${done ? 'disabled' : ''}><span class="material-selector-number">${index + 1}</span><span><strong>${escape(step.name)}</strong><small>${step.targetKg == null ? 'Peso libre' : `${kg(step.targetKg)} kg · ${toleranceLabel(step)}`}</small></span><span class="material-selector-action">${done ? 'LISTO' : 'PESAR'}</span></button>`;
+    }).join('')
+    : '';
+  document.querySelectorAll('.material-selector-choice:not(:disabled)').forEach(button => {
+    button.onclick = () => run(() => act('select-material', { stepIndex: Number(button.dataset.stepIndex) }));
+  });
   $('#entries').innerHTML = s.entries.length ? s.entries.map(e => `<div class="entry ${e.voidedAt ? 'voided' : ''}"><span>${escape(e.name)}${e.voidedAt ? ' · ANULADO' : ''}</span><strong>${kg(e.weightKg)} kg</strong></div>`).join('') : '<p class="muted">Todavía no hay pesadas registradas.</p>';
 }
 async function loadDevices() {
@@ -146,13 +152,11 @@ async function run(task, errorId = '#work-error') {
 async function act(action, payload = {}) {
   session = await request(`/api/sessions/${session.id}/${action}`, { method: 'POST', body: JSON.stringify(payload) });
 }
-document.querySelectorAll('[data-polyol]').forEach(button => button.onclick = () => { $('#polyol').value = button.dataset.polyol; updateIsocyanateSuggestion(); });
-$('#polyol').addEventListener('input', updateIsocyanateSuggestion);
-$('#isocyanate').addEventListener('input', () => { $('#isocyanate').dataset.edited = 'true'; });
+document.querySelectorAll('[data-polyol]').forEach(button => button.onclick = () => { $('#polyol').value = button.dataset.polyol; });
 $('#start').onclick = () => run(async () => {
   const selectedOperator = $('#operator').value.trim();
   if (!selectedOperator) throw new Error('Seleccioná o ingresá el operador antes de comenzar.');
-  session = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ productCode: $('#product').value.trim().toUpperCase(), operator: selectedOperator, polyolKg: Number($('#polyol').value), isocyanateKg: Number($('#isocyanate').value) }) });
+  session = await request('/api/sessions', { method: 'POST', body: JSON.stringify({ productCode: $('#product').value.trim().toUpperCase(), operator: selectedOperator, polyolKg: Number($('#polyol').value) }) });
   localStorage.setItem('balanza-session', session.id);
 }, '#start-error');
 $('#zero').onclick = () => run(async () => {
@@ -169,6 +173,7 @@ $('#record').onclick = () => run(async () => {
 });
 $('#finish').onclick = () => run(() => act('finish'));
 $('#new').onclick = () => { if (busy) return; session = null; localStorage.removeItem('balanza-session'); render(); };
+$('#back-materials').onclick = () => run(() => act('clear-selection'));
 async function resume(id) {
   session = await request(`/api/sessions/${encodeURIComponent(id)}`);
   localStorage.setItem('balanza-session', session.id);
@@ -178,16 +183,13 @@ run(async () => {
   $('#products').replaceChildren(...formulaOptions.map(p => {
     const button = document.createElement('button'); button.className = 'formula-choice';
     const components = (p.formula || p.materials || p.steps || []).map(item => item.name || item.material).filter(Boolean).join(' · ');
-    button.innerHTML = `<strong>${escape(p.name || p.code)}</strong><small>${escape(p.code)} · versión ${p.version ?? 1}${components ? ` · ${escape(components)}` : ''}</small>`;
+    button.innerHTML = `<strong>${escape(p.name || 'Fórmula')}</strong><small>versión ${p.version ?? 1}${components ? ` · ${escape(components)}` : ''}</small>`;
     button.onclick = () => {
       $('#product').value = p.code;
-      $('#isocyanate').dataset.edited = '';
-      updateIsocyanateSuggestion();
       document.querySelectorAll('.formula-choice').forEach(choice => choice.classList.remove('selected'));
       button.classList.add('selected');
     }; return button;
   }));
-  updateIsocyanateSuggestion();
   const saved = localStorage.getItem('balanza-session');
   if (saved) await resume(saved);
 }, '#start-error');

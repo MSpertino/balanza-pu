@@ -239,21 +239,13 @@ function completionLines(session) {
     `Inicio: ${formatRecordDate(session.startedAt)}`,
     `Fin: ${formatRecordDate(finishedAt)}`,
     `Operador: ${session.operator}`,
-    `Fórmula SAP: ${session.productCode} · ${session.productName}`,
+    `Fórmula: ${session.productName}`,
     `Versión de fórmula: ${session.formulaVersion ?? 1}`,
     `Poliol cargado: ${formatRecordKg(session.polyolKg)}`,
     '',
     'MATERIALES:',
     '------------------------------------------------------------'
   ];
-  const isocyanateLines = [
-    ['Isocianato de referencia', session.isocyanateReferenceKg],
-    ['Isocianato sugerido', session.isocyanateSuggestedKg],
-    ['Isocianato cargado', session.isocyanateKg],
-    ['Diferencia de isocianato', session.isocyanateDifferenceKg]
-  ];
-  const insertAt = lines.findIndex(line => line === '');
-  lines.splice(insertAt, 0, ...isocyanateLines.filter(([, value]) => hasRecordKg(value)).map(([label, value]) => `${label}: ${formatRecordKg(value)}`));
   for (const entry of session.entries) {
     const { minKg: minimum, maxKg: maximum } = recordBounds(entry);
     lines.push(`  ${String(entry.name || entry.material).toUpperCase()}`);
@@ -280,12 +272,12 @@ function eventText(day) {
     .join('\n') + ((state.events || []).some(item => item.day === day) ? '\n' : '');
 }
 function normalizeFormula(input) {
-  const code = String(input.code || '').trim().toUpperCase();
+  const requestedCode = String(input.code || '').trim().toUpperCase();
+  const code = requestedCode || `FORM-${Date.now().toString(36).toUpperCase()}`;
   const name = String(input.name || '').trim();
   const referencePolyolKg = Number(input.referencePolyolKg);
-  const referenceIsocyanateKg = Number(input.referenceIsocyanateKg);
-  const formula = Array.isArray(input.formula) ? input.formula.map(item => ({
-    material: String(item.material || '').trim().toUpperCase(),
+  const formula = Array.isArray(input.formula) ? input.formula.map((item, index) => ({
+    material: String(item.material || `MAT-${index + 1}`).trim().toUpperCase(),
     name: String(item.name || '').trim(),
     referenceKg: Number(item.referenceKg),
     tolerancePct: Number(item.tolerancePct ?? 2),
@@ -294,19 +286,18 @@ function normalizeFormula(input) {
     toleranceDirection: item.toleranceDirection === 'UP_ONLY' ? 'UP_ONLY' : 'BOTH',
     instruction: String(item.instruction || '').trim()
   })) : [];
-  if (!/^[A-Z0-9_-]{2,32}$/.test(code)) throw new Error('El código SAP debe tener entre 2 y 32 caracteres válidos.');
+  if (!/^[A-Z0-9_-]{2,32}$/.test(code)) throw new Error('No se pudo generar el identificador interno de la fórmula.');
   if (!name) throw new Error('Ingresá el nombre de la fórmula.');
   if (!Number.isFinite(referencePolyolKg) || referencePolyolKg <= 0) throw new Error('La referencia de poliol debe ser mayor que 0.');
-  if (!Number.isFinite(referenceIsocyanateKg) || referenceIsocyanateKg <= 0) throw new Error('La referencia de isocianato debe ser mayor que 0.');
   if (!formula.length) throw new Error('Agregá al menos un material.');
   formula.forEach((item, index) => {
-    if (!item.material || !item.name) throw new Error(`Completá el material ${index + 1}.`);
+    if (!item.name) throw new Error(`Completá el material ${index + 1}.`);
     if (!Number.isFinite(item.referenceKg) || item.referenceKg <= 0) throw new Error(`La cantidad del material ${index + 1} debe ser mayor que 0.`);
     if (item.toleranceMode === 'PERCENT' && (!Number.isFinite(item.tolerancePct) || item.tolerancePct < 0 || item.tolerancePct > 100)) throw new Error(`La tolerancia del material ${index + 1} debe estar entre 0 y 100%.`);
     if (item.toleranceMode === 'ABSOLUTE' && (!Number.isFinite(item.toleranceKg) || item.toleranceKg < 0)) throw new Error(`La tolerancia absoluta del material ${index + 1} debe ser mayor o igual que 0.`);
   });
   const version = Number.isInteger(Number(input.version)) && Number(input.version) > 0 ? Number(input.version) : 1;
-  return { code, name, referencePolyolKg, referenceIsocyanateKg, version, active: input.active !== false, formula };
+  return { code, name, referencePolyolKg, version, active: input.active !== false, formula };
 }
 function deviceView(device) {
   const lastSeenMs = device.lastSeenAt ? Date.now() - Date.parse(device.lastSeenAt) : Infinity;
@@ -337,10 +328,10 @@ function displayHeader(value) {
   return String(value).split('_').map(word => word ? word[0].toUpperCase() + word.slice(1) : word).join(' ');
 }
 function exportRows(sessions) {
-  const rows = [['formulacion', 'inicio', 'fin', 'operador', 'producto_sap', 'version_formula', 'poliol_cargado_kg', 'isocianato_referencia_kg', 'isocianato_sugerido_kg', 'isocianato_cargado_kg', 'isocianato_diferencia_kg', 'material', 'nota', 'peso_kg', 'objetivo_kg', 'minimo_kg', 'maximo_kg', 'tara_kg', 'resultado', 'fecha', 'estado']];
+  const rows = [['formulacion', 'inicio', 'fin', 'operador', 'formula', 'version_formula', 'poliol_cargado_kg', 'material', 'nota', 'peso_kg', 'objetivo_kg', 'minimo_kg', 'maximo_kg', 'tara_kg', 'resultado', 'fecha', 'estado']];
   for (const s of sessions) for (const e of s.entries) {
     const bounds = recordBounds(e);
-    rows.push([s.id, s.startedAt, s.finishedAt || '', s.operator, s.productCode, s.formulaVersion ?? 1, s.polyolKg, s.isocyanateReferenceKg ?? '', s.isocyanateSuggestedKg ?? '', s.isocyanateKg ?? '', s.isocyanateDifferenceKg ?? '', e.material, e.note ?? '', e.weightKg, e.targetKg, bounds.minKg, bounds.maxKg, recordTareKg(s, e), e.voidedAt ? 'ANULADO' : 'OK', e.recordedAt, s.status]);
+    rows.push([s.id, s.startedAt, s.finishedAt || '', s.operator, s.productName, s.formulaVersion ?? 1, s.polyolKg, e.material, e.note ?? '', e.weightKg, e.targetKg, bounds.minKg, bounds.maxKg, recordTareKg(s, e), e.voidedAt ? 'ANULADO' : 'OK', e.recordedAt, s.status]);
   }
   return rows;
 }
@@ -467,10 +458,6 @@ async function api(req, res, pathname) {
         startedAt: session.startedAt,
         finishedAt: session.finishedAt,
         polyolKg: session.polyolKg,
-        isocyanateReferenceKg: session.isocyanateReferenceKg ?? null,
-        isocyanateSuggestedKg: session.isocyanateSuggestedKg ?? null,
-        isocyanateKg: session.isocyanateKg ?? null,
-        isocyanateDifferenceKg: session.isocyanateDifferenceKg ?? null,
         materials: session.entries.filter(entry => !entry.voidedAt).map(entry => ({
           name: entry.name,
           weightKg: entry.weightKg,
@@ -626,7 +613,7 @@ async function api(req, res, pathname) {
     syncLedProfile(sessionView);
     return json(res, 200, sessionView);
   }
-  const match = pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(simulate|zero|record|reset|finish|confirm-instruction))?$/);
+  const match = pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(simulate|zero|record|reset|finish|confirm-instruction|select-material|clear-selection))?$/);
   if (match) {
     const index = state.sessions.findIndex(s => s.id === match[1]);
     if (index < 0) return json(res, 404, { error: 'Formulación inexistente.' });

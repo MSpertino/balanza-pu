@@ -15,13 +15,13 @@ Abrir http://localhost:3000. También se puede usar `npm start` o hacer doble cl
 ## Flujo
 
 1. Elegir producto e ingresar manualmente los kg de poliol (base 190 kg; atajos de entero, medio y tres cuartos).
-2. Confirmar la validación de poliol e isocianato, dosificados fuera de esta balanza.
+2. Confirmar la carga de poliol, dosificado fuera de esta balanza.
 3. Pesar los aditivos en orden. Objetivo = cantidad original × kg de poliol / 190, sin redondeo intermedio. Cada aditivo tiene tolerancia porcentual propia.
 4. Amarillo: falta material. Verde: dentro del rango inclusivo. Rojo: exceso. Solo verde permite OK. Cada recipiente se pesa por separado y OK reinicia la lectura a cero. La tara queda disponible para el próximo recipiente.
 5. Para reiniciar el aditivo actual, retirar su material hasta volver a cero; el resto se conserva. Para repetir el último confirmado, recuperar primero su lectura total anterior. La pesada anterior se anula y conserva en el historial y CSV.
 6. Finalizar requiere todos los aditivos confirmados y ninguna carga pendiente.
 
-Antes de iniciar una formulación, el operador o responsable puede abrir **Configurar fórmulas** desde la pantalla principal. Allí crea o actualiza una receta con código SAP, nombre, poliol de referencia y materiales ordenados; cada material tiene cantidad de referencia y tolerancia. La fórmula queda guardada en `data/formulas.json` y aparece luego en la pantalla de inicio para ser pesada.
+Antes de iniciar una formulación, el operador o responsable puede abrir **Configurar fórmulas** desde la pantalla principal. Allí crea o actualiza una receta con nombre, poliol de referencia y materiales ordenados; cada material tiene cantidad de referencia y tolerancia. La fórmula queda guardada en `data/formulas.json` y aparece luego en la pantalla de inicio para ser pesada.
 
 Las recetas SAP-001 y SAP-002, cantidades y tolerancias son **ejemplos inventados**, no fórmulas aprobadas. Cada preparación guarda una copia de la receta utilizada. El cálculo conserva la precisión de JavaScript; la pantalla muestra hasta seis decimales en kg.
 
